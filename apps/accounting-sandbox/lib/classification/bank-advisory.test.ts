@@ -68,7 +68,7 @@ describe('bank-advisory', () => {
       'as at the time and date the listing was created. National Australia Bank Limited ABN 12 004 044 937 ' +
       'AFSL and Australian Credit License 230686'
     expect(stripBankStatementBoilerplate(polluted)).toBe('BP (Wishart)')
-    expect(cleanTransactionDescription(polluted)).toBe('BP')
+    expect(cleanTransactionDescription(polluted)).toBe('BP Wishart')
     expect(isBankAdvisoryNotice(polluted)).toBe(false)
     expect(
       isBankStatementBoilerplateLine(

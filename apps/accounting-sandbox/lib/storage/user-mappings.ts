@@ -60,7 +60,14 @@ export function normalizeDescription(description: string): string {
  * Extract merchant name from description (for fuzzy matching)
  */
 export function extractMerchantName(description: string): string {
+  // Strip BPAY channel tokens first — otherwise every BPAY row shares "BPAY"
+  // and fuzzy mapping from "BPAY ATO" wrongly applies to "BPAY Signet Pty Ltd".
   const normalized = normalizeDescription(description)
+    .replace(/\bINTERNET\b/g, ' ')
+    .replace(/\bB-?PAY\b/g, ' ')
+    .replace(/\bB\s+PAY\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
   
   // Try to extract merchant name (first meaningful words)
   const words = normalized.split(/\s+/).filter(word => 

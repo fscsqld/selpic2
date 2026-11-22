@@ -7,6 +7,9 @@ import {
 import { filterBankAdvisoryTransactions } from '@/lib/classification/bank-advisory'
 import { normalizeCorporateTransactions } from '@/lib/classification/company-account'
 import { applyKnownExpenseCategoriesIfMissing } from '@/lib/classification/apply-known-expense-categories'
+import { repairTruncatedMerchantLabels } from '@/lib/classification/repair-truncated-merchant-labels'
+import { applyUserMappingsOnHydrate } from '@/lib/storage/apply-user-mappings-on-hydrate'
+import { persistHydratedMerchantFieldsToStatements } from '@/lib/storage/persist-merchant-label-repairs'
 import { applyKnownPurchaseGstTags } from '@/lib/gst/apply-known-purchase-gst'
 import { repairUsMisparsedAustralianDates } from '@/lib/utils/repair-us-misparsed-au-dates'
 import { repairStatementDateAnomalies } from '@/lib/utils/repair-statement-date-anomalies'
@@ -124,10 +127,14 @@ function hydrateLedgerTransactions<
     debit?: number | null
     credit?: number | null
     category?: string
+    confidence?: number | string
+    department?: string
   }
 >(txs: T[]): T[] {
   return applyKnownPurchaseGstTags(
-    applyKnownExpenseCategoriesIfMissing(txs as ClassifiedTransaction[])
+    applyKnownExpenseCategoriesIfMissing(
+      applyUserMappingsOnHydrate(repairTruncatedMerchantLabels(txs)) as ClassifiedTransaction[]
+    )
   ) as T[]
 }
 
@@ -725,6 +732,19 @@ export function useAccountingDashboard() {
       const normalized = normalizeCorporateTransactions(
         withCategories,
         accountType as 'individual' | 'company' | 'sole_trader'
+      )
+      // Write Upp Grv / BPAY biller / Signet heals into Statement History (survives refresh)
+      void persistHydratedMerchantFieldsToStatements(
+        normalized as Array<{
+          id?: string
+          date: string
+          description: string
+          debit?: number | null
+          credit?: number | null
+          category?: string
+          confidence?: number | string
+          department?: string
+        }>
       )
       // Persist date repairs (US MM/DD → AU) so History / BAS months stay consistent
       syncLegacyTransactionCache(normalized)
@@ -1688,9 +1708,11 @@ export function useAccountingDashboard() {
       ...(normalisedDate ? { date: normalisedDate } : {}),
       ...(updates.category ||
       updates.department ||
+      updates.description ||
       normalisedDate ||
       updates.debit !== undefined ||
-      updates.credit !== undefined
+      updates.credit !== undefined ||
+      updates.gstInfo !== undefined
         ? { confidence: 'Manual' as any }
         : {}),
     }
@@ -1781,6 +1803,8 @@ export function useAccountingDashboard() {
     })
     
     setTransactions(updatedTransactions)
+    // Keep legacy cache in sync so refresh does not briefly/fully resurrect pre-edit rows
+    syncLegacyTransactionCache(updatedTransactions)
 
     // Persist standalone ledger row when it has a stable id
     const persistId = oldTx?.id
@@ -1789,6 +1813,7 @@ export function useAccountingDashboard() {
       (normalisedDate ||
         updates.category ||
         updates.department ||
+        updates.description ||
         updates.debit !== undefined ||
         updates.credit !== undefined ||
         updates.gstInfo !== undefined)
@@ -1819,28 +1844,33 @@ export function useAccountingDashboard() {
       }
     }
 
-    // Patch ONLY this statement's own rows — never write the merged History ledger back
-    if (currentStatementId) {
-      try {
-        const statement = await indexedDBStorage.getStatement(currentStatementId)
-        if (statement?.transactions?.length) {
-          const patched = patchStatementTransactions(
-            statement.transactions,
-            updatedTransactions
-          )
-          await indexedDBStorage.updateStatement(currentStatementId, {
-            ...statement,
-            transactions: patched,
-          })
+    // Patch every History statement that holds this row — Manual edits must survive
+    // refresh even when the user never clicked Load on that PDF (P&L History edit).
+    try {
+      const statements = await indexedDBStorage.getAllStatements()
+      for (const statement of statements) {
+        if (!statement?.transactions?.length) continue
+        const patched = patchStatementTransactions(
+          statement.transactions,
+          updatedTransactions
+        )
+        const before = JSON.stringify(statement.transactions)
+        const after = JSON.stringify(patched)
+        if (before === after) continue
+        await indexedDBStorage.updateStatement(statement.id, {
+          ...statement,
+          transactions: patched,
+        })
+        if (statement.id === currentStatementId) {
           setExportStatementSnapshot((prev) =>
             prev && prev.statementId === currentStatementId
               ? { ...prev, transactions: patched as ClassifiedTransaction[] }
               : prev
           )
         }
-      } catch (err) {
-        console.error('Failed to update statement:', err)
       }
+    } catch (err) {
+      console.error('Failed to persist Manual edit to statement history:', err)
     }
 
     // After a date correction, realign P&L / Statement range so OCR years no longer cap the period

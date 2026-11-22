@@ -24,6 +24,22 @@ export type GstPurchaseTx = {
   }
 }
 
+/** Settlement / payroll / tax remittances — never BAS 1B claimable purchases. */
+const NEVER_CLAIMABLE_CATEGORIES = new Set([
+  'EXPENSE_ATO_GST_BAS',
+  'EXPENSE_ATO_PAYG_WITHHOLDING',
+  'EXPENSE_COMPANY_INCOME_TAX',
+  'EXPENSE_WAGES_SALARIES',
+  'EXPENSE_SUPERANNUATION',
+  'NON_TAXABLE_ATO_GST_REFUND',
+  'NON_TAXABLE_DIRECTOR_REIMBURSEMENT',
+  'EXPENSE_DIRECTOR_LOAN_REPAYMENT',
+  'LIABILITY_DIRECTORS_LOAN',
+  'LIABILITY_DIRECTORS_LOAN_WITHDRAWAL',
+  'TRANSFER_INTERNAL',
+  'EQUITY_SHARE_CAPITAL',
+])
+
 export function resolvePurchaseGstType(
   tx: GstPurchaseTx
 ): GstPurchaseType | 'DEFAULT_BANK' | 'DEFAULT_MANUAL_FREE' {
@@ -35,6 +51,10 @@ export function resolvePurchaseGstType(
 
 /** True when this purchase should be included in taxableExpenses / 1B. */
 export function isPurchaseGstClaimable(tx: GstPurchaseTx): boolean {
+  const cat = (tx.category || '').trim()
+  if (cat && NEVER_CLAIMABLE_CATEGORIES.has(cat)) return false
+  if (cat.startsWith('NON_TAXABLE_')) return false
+
   const resolved = resolvePurchaseGstType(tx)
   if (resolved === 'FREE' || resolved === 'EXCLUDED' || resolved === 'DEFAULT_MANUAL_FREE') {
     return false

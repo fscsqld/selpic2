@@ -140,7 +140,8 @@ const BUSINESS_EXPENSE_RULES: PatternRule[] = [
   { patterns: ['GOOGLE ADS', 'ADWORDS', 'GOOGLEAD', 'FACEBOOK ADS', 'META ADS'], category: 'EXPENSE_MARKETING', debitOnly: true },
   { patterns: ['BP ', 'SHELL', 'CALTEX', 'AMPOL', 'PETROL', 'FUEL', '7-ELEVEN', '7ELEVEN', '7 ELEVEN', 'LIBERTY', 'UNITED', 'MOBIL', 'GULL', 'METRO PETROLEUM', 'PUMA', 'OOMENRGY', 'OOMENERGY', 'OOM ENERGY'], category: 'EXPENSE_FUEL_TRAVEL', debitOnly: true },
   { patterns: ['TELSTRA', 'OPTUS', 'VODAFONE'], category: 'EXPENSE_UTILITIES_PHONE', debitOnly: true },
-  { patterns: ['ATO', 'ACTIVITY STATEMENT', 'BAS'], category: 'EXPENSE_ATO_GST_BAS', debitOnly: true },
+  // ATO remittance only — do not use bare BAS (false positives). Signet BPAY is office supplies.
+  { patterns: ['ATO', 'ACTIVITY STATEMENT', 'AUSTRALIAN TAXATION'], category: 'EXPENSE_ATO_GST_BAS', debitOnly: true },
   { patterns: ['SUPER', 'SUPERANNUATION', 'REST ', 'AUSTRALIAN SUPER'], category: 'EXPENSE_SUPERANNUATION', debitOnly: true },
   { patterns: ['MJR', 'MJR ENTERPRISE', 'MJRENTERPRISE', 'CYC COMPANY', 'FSCS PAYMENT'], category: 'EXPENSE_CLEANING_SUBCONTRACTOR', debitOnly: true },
   { patterns: ['OKTAX'], category: 'EXPENSE_ACCOUNTING_PROFESSIONAL_FEES', debitOnly: true },

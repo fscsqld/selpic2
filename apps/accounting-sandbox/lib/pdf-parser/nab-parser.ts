@@ -10,6 +10,8 @@ import {
   stripBankStatementBoilerplate,
 } from '@/lib/classification/bank-advisory'
 import { extractFuelDescriptionLabel } from '@/lib/classification/australian-fuel-retailers'
+import { extractBpayDescriptionLabel } from '@/lib/classification/bpay-biller'
+import { extractRetailMerchantLabel } from '@/lib/classification/known-retail-merchants'
 import { extractShippingDescriptionLabel } from '@/lib/classification/australian-shipping-providers'
 import { extractPlatformDescriptionLabel } from '@/lib/classification/platform-marketplace'
 import { PDFParser, ParsedStatement, BankTransaction } from './types'
@@ -812,6 +814,16 @@ export class NABParser implements PDFParser {
     const shippingLabel = extractShippingDescriptionLabel(raw)
     if (shippingLabel) {
       return shippingLabel
+    }
+    // Preserve BPAY + biller company before fuel "BP" heuristics (Internet BPAY ≠ BP petrol)
+    const bpayLabel = extractBpayDescriptionLabel(raw)
+    if (bpayLabel) {
+      return bpayLabel
+    }
+    // Named retailers (Officeworks, Bunnings, …) before fuel *location* guesses
+    const retailLabel = extractRetailMerchantLabel(raw)
+    if (retailLabel) {
+      return retailLabel
     }
     const fuelLabel = extractFuelDescriptionLabel(raw)
     if (fuelLabel) {

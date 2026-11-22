@@ -31,4 +31,22 @@ describe('australian-fuel-retailers', () => {
     const label = extractFuelDescriptionLabel('EFTPOS 08/04 7-ELEVEN MT GRAVATT EAST')
     expect(label).toContain('7-Eleven')
   })
+
+  it('does not treat Internet BPAY as BP petrol', () => {
+    expect(detectFuelRetailer('INTERNET BPAY ATO SELPIC 765.00')).toBeNull()
+    expect(detectFuelRetailer('Internet BPAY 75556 ATO')).toBeNull()
+    expect(extractFuelDescriptionLabel('INTERNET BPAY ATO')).toBeNull()
+  })
+
+  it('still detects real BP fuel (not BPAY)', () => {
+    expect(detectFuelRetailer('BP')?.brand).toBe('BP')
+    expect(detectFuelRetailer('EFTPOS BP WISHART')?.brand).toBe('BP')
+    expect(detectFuelRetailer('BP CONNECT MT GRAVATT')?.brand).toBe('BP')
+  })
+
+  it('does not treat bare Upp Grv / Officeworks UPP MT GRV as 7-Eleven', () => {
+    expect(detectFuelRetailer('Upp Grv')).toBeNull()
+    expect(detectFuelRetailer('V3055 16/07 OFFICEWORKS 0431 UPP MT GRV')).toBeNull()
+    expect(extractFuelDescriptionLabel('Upp Grv')).toBeNull()
+  })
 })

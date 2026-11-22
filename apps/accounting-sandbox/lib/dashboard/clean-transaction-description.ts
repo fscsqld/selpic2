@@ -4,6 +4,12 @@
  */
 
 import { stripBankStatementBoilerplate } from '@/lib/classification/bank-advisory'
+import { extractBpayDescriptionLabel, isBpayDescription } from '@/lib/classification/bpay-biller'
+import { extractFuelDescriptionLabel } from '@/lib/classification/australian-fuel-retailers'
+import {
+  extractRetailMerchantLabel,
+  isBareUpperGravattSuburbLabel,
+} from '@/lib/classification/known-retail-merchants'
 
 export function cleanTransactionDescription(description: string): string {
   if (!description) return ''
@@ -12,12 +18,35 @@ export function cleanTransactionDescription(description: string): string {
   if (!desc) return ''
   const descLower = desc.toLowerCase()
 
+  // BPAY must keep biller company (never collapse to bare "BPAY" / fuel "BP")
+  if (isBpayDescription(desc)) {
+    return extractBpayDescriptionLabel(desc) || desc
+  }
+
+  // Officeworks / Bunnings / … before fuel location heuristics
+  const retailLabel = extractRetailMerchantLabel(desc)
+  if (retailLabel) {
+    return retailLabel
+  }
+
+  // Brand stripped → "Upp Grv" alone is not a merchant; show Officeworks Upper Gravatt
+  if (isBareUpperGravattSuburbLabel(desc)) {
+    return 'Officeworks Upper Gravatt'
+  }
+
+  // Fuel brand lines only (not suburb-only guesses that steal Officeworks)
+  const fuelLabel = extractFuelDescriptionLabel(desc)
+  if (fuelLabel) {
+    return fuelLabel
+  }
+
   const merchantMap: Array<{ pattern: RegExp | string; name: string }> = [
     { pattern: /bcc\s+kgs\s+car\s+park|king\s+george\s+square/i, name: 'King George Square Car Park' },
     { pattern: /associated\s+cleaning?|associatedclean/i, name: 'Associated Cleaning' },
     { pattern: /jason\s+family(?:\s+shine)?/i, name: 'Jason Family Shine' },
     { pattern: /ak\s+innovation/i, name: 'AK Innovation' },
     { pattern: /aseeos(?:\s+homes)?/i, name: 'Aseeos Homes' },
+    { pattern: /office\s*works|officeworks/i, name: 'Officeworks' },
     { pattern: /7[- ]?eleven|7eleven/i, name: '7-Eleven' },
     { pattern: /stripe/i, name: 'Stripe' },
     { pattern: /etsy/i, name: 'Etsy' },
@@ -44,7 +73,7 @@ export function cleanTransactionDescription(description: string): string {
     { pattern: /uptown\s+parking/i, name: 'Uptown Parking' },
     { pattern: /supercheap\s+auto/i, name: 'Supercheap Auto' },
     { pattern: /total\s+tools/i, name: 'Total Tools' },
-    { pattern: /bp\b/i, name: 'BP' },
+    { pattern: /\bbp(?!ay)\b/i, name: 'BP' },
     { pattern: /shell\b/i, name: 'Shell' },
     { pattern: /liberty\b/i, name: 'Liberty' },
     { pattern: /united\b/i, name: 'United' },

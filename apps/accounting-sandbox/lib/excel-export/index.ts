@@ -10,6 +10,7 @@ import { strings } from '@/lib/i18n/strings'
 import { isPurchaseGstClaimable } from '@/lib/gst/purchase-gst-claimable'
 import { roundMoney } from '@/lib/utils/currency-format'
 import { buildExportSummaryRows, type ExportSummaryMetrics } from '@/lib/reporting/reporting-layer-labels'
+import { cleanTransactionDescription } from '@/lib/dashboard/clean-transaction-description'
 
 export interface ExportTransaction {
   date: string
@@ -129,94 +130,9 @@ export function hasGST(category: string): boolean {
   return gstCategories.includes(category) || category.startsWith('EXPENSE_') || category.startsWith('INCOME_')
 }
 
-/**
- * Clean and simplify transaction description for Excel export
- * Uses the same logic as TransactionTable component
- */
+/** Same merchant cleaner as Transaction History (BPAY biller, fuel location expand, …). */
 function cleanDescriptionForExport(description: string): string {
-  if (!description) return ''
-  
-  const desc = description.trim()
-  const descLower = desc.toLowerCase()
-  
-  // Known merchant name mappings (priority order - most specific first)
-  const merchantMap: Array<{ pattern: RegExp | string, name: string }> = [
-    { pattern: /bcc\s+kgs\s+car\s+park|king\s+george\s+square/i, name: 'King George Square Car Park' },
-    { pattern: /associated\s+cleaning?|associatedclean/i, name: 'Associated Cleaning' },
-    { pattern: /jason\s+family(?:\s+shine)?/i, name: 'Jason Family Shine' },
-    { pattern: /ak\s+innovation/i, name: 'AK Innovation' },
-    { pattern: /aseeos(?:\s+homes)?/i, name: 'Aseeos Homes' },
-    { pattern: /7[- ]?eleven|7eleven/i, name: '7-Eleven' },
-    { pattern: /kleenhub/i, name: 'KleenHub' },
-    { pattern: /ampol/i, name: 'Ampol' },
-    { pattern: /bunnings/i, name: 'Bunnings' },
-    { pattern: /malatang/i, name: 'Malatang' },
-    { pattern: /mjr\s+enterprise/i, name: 'MJR Enterprise' },
-    { pattern: /oktax/i, name: 'OKTAX' },
-    { pattern: /tpg(?:\s+(?:internet|telecom))?/i, name: 'TPG Internet' },
-    { pattern: /alinta\s+energy/i, name: 'Alinta Energy' },
-    { pattern: /brisbane\s+city\s+council/i, name: 'Brisbane City Council' },
-    { pattern: /allianz/i, name: 'Allianz' },
-    { pattern: /racq/i, name: 'RACQ' },
-    { pattern: /nrma/i, name: 'NRMA' },
-    { pattern: /secure\s+parking/i, name: 'Secure Parking' },
-    { pattern: /uptown\s+parking/i, name: 'Uptown Parking' },
-    { pattern: /supercheap\s+auto/i, name: 'Supercheap Auto' },
-    { pattern: /total\s+tools/i, name: 'Total Tools' },
-    { pattern: /bp\b/i, name: 'BP' },
-    { pattern: /shell\b/i, name: 'Shell' },
-    { pattern: /liberty\b/i, name: 'Liberty' },
-    { pattern: /united\b/i, name: 'United' },
-  ]
-  
-  // Check for known merchant patterns first
-  for (const { pattern, name } of merchantMap) {
-    if (typeof pattern === 'string') {
-      if (descLower.includes(pattern)) {
-        return name
-      }
-    } else {
-      if (pattern.test(desc)) {
-        return name
-      }
-    }
-  }
-  
-  // Remove common prefixes and patterns
-  let cleaned = desc
-    .replace(/^(V\d+|EFTPOS|VISA|MASTERCARD|DEBIT|CREDIT|ATM|NABATM)\s+/i, '')
-    .replace(/\d{1,2}[\/\-]\d{1,2}([\/\-]\d{2,4})?\s*/g, '')
-    .replace(/\d{1,2}:\d{2}\s*/g, '')
-    .replace(/\s+\d{8,}$/g, '')
-    .replace(/\b\d{4,5}[A-Z]?\b/g, '')
-    .replace(/\b(QLD|NSW|VIC|SA|WA|NT|ACT|TAS)\b/gi, '')
-    .replace(/\b(MOUNT|MT|ST|STREET|AVE|AVENUE|RD|ROAD|DR|DRIVE|BLVD|BOULEVARD)\b/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  
-  // If cleaned description is still long, try to extract first meaningful words
-  if (cleaned.length > 30) {
-    const words = cleaned.split(/\s+/).filter(word => 
-      word.length > 2 && 
-      !/^\d+$/.test(word) && 
-      !['THE', 'AND', 'FOR', 'FROM', 'TO', 'OF', 'IN', 'ON', 'AT', 'BY'].includes(word.toUpperCase())
-    )
-    
-    if (words.length > 0) {
-      const extracted = words.slice(0, 3).join(' ')
-      return extracted.split(/\s+/).map(word => 
-        word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-      ).join(' ')
-    }
-  }
-  
-  if (cleaned.length > 50) {
-    return cleaned.substring(0, 50) + '...'
-  }
-  
-  return cleaned.split(/\s+/).map(word => 
-    word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-  ).join(' ')
+  return cleanTransactionDescription(description)
 }
 
 /**

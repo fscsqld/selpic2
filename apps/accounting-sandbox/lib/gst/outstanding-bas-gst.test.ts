@@ -117,4 +117,26 @@ describe('outstanding BAS GST (latest quarter vs ATO bank refund)', () => {
     expect(pos.outstandingPayable).toBe(0)
     expect(pos.outstandingReceivable).toBeGreaterThan(0)
   })
+
+  it('clears outstanding when ATO BPAY GST remittance settles the latest quarter', () => {
+    const base = buildQ3RefundQ4PayableTxs()
+    const beforePay = resolveOutstandingBasGstPosition(base, '2026-06-30', 'company')
+    expect(beforePay.outstandingPayable).toBeGreaterThan(700)
+
+    const remittance = beforePay.outstandingPayable
+    const txs = [
+      ...base,
+      {
+        date: '2026-09-03',
+        description: 'BPAY ATO',
+        debit: remittance,
+        credit: null as number | null,
+        category: 'EXPENSE_ATO_GST_BAS',
+        department: 'cleaning',
+      },
+    ]
+    const afterPay = resolveOutstandingBasGstPosition(txs, '2026-09-30', 'company')
+    expect(afterPay.atoGstPaymentsApplied).toBeCloseTo(remittance, 2)
+    expect(afterPay.outstandingPayable).toBe(0)
+  })
 })

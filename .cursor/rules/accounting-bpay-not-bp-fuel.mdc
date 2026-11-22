@@ -1,0 +1,29 @@
+# BPAY ≠ BP petrol + Officeworks ≠ 7-Eleven suburb (learned 2026-11-22)
+
+## Bugs
+
+1. NAB **Internet BPAY** (e.g. ATO GST **$765**) stored/displayed as **BP** / Fuel.
+2. Display cleaner collapsed **BPAY ATO** back to bare **BPAY** (biller company lost).
+3. NAB **`OFFICEWORKS 0431 UPP MT GRV` $224** (17/07/2026) became **Upp Grv** / **7-Eleven Upper Gravatt** — suburb tokens stole the Officeworks brand.
+4. Manual edits sometimes vanished on refresh (statement match + stale cache).
+
+## Root causes
+
+- Fuel `includesPattern` trimmed `"BP "` → `includes("BP")` matched inside **BPAY**.
+- Fuel **location hints** mapped bare `UPP GRV` / Upper Gravatt → 7-Eleven; Officeworks Upper Gravatt shares that suburb.
+- NAB `cleanDescription` / display cleaner ran fuel label **before** named retailers.
+- Patch used raw date strings (AU vs ISO); legacy cache not synced on edit.
+
+## Fix invariants
+
+- BPAY → **`BPAY {biller}`** via `extractBpayDescriptionLabel`.
+- Named retailers via `extractRetailMerchantLabel` **before** fuel (`Officeworks Upper Gravatt`).
+- Fuel location-only hints: **Gravatt East** truncated 7-Eleven only — never bare UPP GRV → 7-Eleven.
+- Hydrate + persist heals into Statement History (`persistHydratedMerchantFieldsToStatements`).
+- Manual survives reload; Learned may be corrected by strong company rules (Signet/Officeworks).
+
+## Do not
+
+- Guess 7-Eleven from Upper Gravatt / UPP GRV alone when Officeworks (or other retail) is present or when brand text was lost.
+- `includes("BP")` / collapse BPAY to bare BPAY.
+- Claim an edit is saved if History IndexedDB was not patched.

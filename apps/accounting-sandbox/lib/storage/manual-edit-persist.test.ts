@@ -21,6 +21,21 @@ describe('admin Manual edits survive reload hydration', () => {
     expect(hydrated[0].confidence).toBe('Manual')
   })
 
+  it('corrects Learned BPAY ATO mis-applied to Signet office supplies', () => {
+    const hydrated = applyKnownExpenseCategoriesIfMissing([
+      {
+        date: '2026-09-30',
+        description: 'BPAY Bp Signet Pty Ltd',
+        debit: 102.87,
+        credit: null,
+        category: 'EXPENSE_ATO_GST_BAS',
+        department: 'cleaning',
+        confidence: 'Learned',
+      },
+    ])
+    expect(hydrated[0].category).toBe('EXPENSE_OFFICE_SUPPLIES')
+  })
+
   it('still auto-fixes Uncategorized / non-Manual rows', () => {
     const hydrated = applyKnownExpenseCategoriesIfMissing([
       {
@@ -104,5 +119,29 @@ describe('patchStatementTransactions — admin field round-trip', () => {
     const patched = patchStatementTransactions([statementRow], ledger)
     expect(patched[0].date).toBe('2026-03-27')
     expect(patched[0].debit).toBe(2.0)
+  })
+
+  it('writes Manual description heal BP → BPAY ATO on unique date+amount', () => {
+    const bpRow = {
+      id: 'tx_bpay_1',
+      date: '2026-09-03',
+      description: 'BP',
+      debit: 765,
+      credit: null as number | null,
+      category: 'EXPENSE_FUEL_TRAVEL',
+      department: 'cleaning',
+    }
+    const ledger = [
+      {
+        ...bpRow,
+        description: 'BPAY ATO',
+        category: 'EXPENSE_ATO_GST_BAS',
+        confidence: 'Manual',
+      },
+    ]
+    const patched = patchStatementTransactions([bpRow], ledger)
+    expect(patched[0].description).toBe('BPAY ATO')
+    expect(patched[0].category).toBe('EXPENSE_ATO_GST_BAS')
+    expect(patched[0].confidence).toBe('Manual')
   })
 })

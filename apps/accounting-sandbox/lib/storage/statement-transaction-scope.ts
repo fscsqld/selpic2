@@ -5,6 +5,7 @@
 
 import { buildTransactionFingerprint } from '@/lib/dashboard/transaction-dedupe'
 import { normalizeDescription } from '@/lib/storage/user-mappings'
+import { toIsoDateString } from '@/lib/utils/parse-transaction-date'
 
 type PatchableTx = {
   id?: string
@@ -15,11 +16,20 @@ type PatchableTx = {
   balance?: number | null | undefined
 }
 
+function amountKey(tx: PatchableTx): string {
+  return Math.abs(Number(tx.debit || tx.credit || 0)).toFixed(2)
+}
+
 /** Survives date corrections (fingerprint includes date). */
 function softRowKey(tx: PatchableTx): string {
-  const amount = Math.abs(Number(tx.debit || tx.credit || 0)).toFixed(2)
   const desc = normalizeDescription(tx.description || '')
-  return `${amount}|${desc}`
+  return `${amountKey(tx)}|${desc}`
+}
+
+/** Survives description corrections (e.g. BPAY mislabelled as BP → BPAY ATO). */
+function softAmountDateKey(tx: PatchableTx): string {
+  const iso = toIsoDateString(tx.date) || String(tx.date || '').slice(0, 10)
+  return `${iso}|${amountKey(tx)}`
 }
 
 function sameRow(a: PatchableTx, b: PatchableTx): boolean {
@@ -33,6 +43,7 @@ function sameRow(a: PatchableTx, b: PatchableTx): boolean {
  *
  * When the user corrects a date, the full fingerprint changes — fall back to a
  * unique amount+description match within the statement so Manual edits persist.
+ * When they correct a description (BPAY→BP heal), fall back to unique date+amount.
  */
 export function patchStatementTransactions<T extends PatchableTx>(
   statementTransactions: T[],
@@ -46,6 +57,22 @@ export function patchStatementTransactions<T extends PatchableTx>(
     const softMatches = ledgerAfterEdit.filter((tx) => softRowKey(tx) === soft)
     if (softMatches.length === 1) {
       return { ...stx, ...softMatches[0] } as T
+    }
+
+    const byDateAmount = softAmountDateKey(stx)
+    const dateAmountMatches = ledgerAfterEdit.filter(
+      (tx) => softAmountDateKey(tx) === byDateAmount
+    )
+    if (dateAmountMatches.length === 1) {
+      return { ...stx, ...dateAmountMatches[0] } as T
+    }
+
+    // Last resort: unique amount inside this statement (single $765 BPAY etc.)
+    const amt = amountKey(stx)
+    const amountOnly = ledgerAfterEdit.filter((tx) => amountKey(tx) === amt)
+    const stmtAmountPeers = statementTransactions.filter((tx) => amountKey(tx) === amt)
+    if (amountOnly.length === 1 && stmtAmountPeers.length === 1) {
+      return { ...stx, ...amountOnly[0] } as T
     }
 
     return stx

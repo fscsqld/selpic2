@@ -672,6 +672,18 @@ export function TransactionTable({
       console.error('[TransactionTable] Failed to log audit trail:', error)
     }
     
+    // If a prior BPAY→BP corruption left description as bare "BP", restore identity
+    // when the admin reclassifies to ATO GST/BAS remittance.
+    const descNorm = String(tx.description || '')
+      .toUpperCase()
+      .replace(/\s+/g, ' ')
+      .trim()
+    const restoreBpayDescription =
+      normalizedCategory === 'EXPENSE_ATO_GST_BAS' &&
+      (descNorm === 'BP' || descNorm === 'BPAY')
+        ? 'BPAY ATO'
+        : undefined
+
     // Update transactions
     const updated = localTransactions.map((t, idx) => {
       const currentTxId = t.id ? `${t.id}_${idx}` : `${t.date}_${t.description}_${idx}`
@@ -679,6 +691,7 @@ export function TransactionTable({
         return { 
           ...t, 
           category: normalizedCategory,
+          ...(restoreBpayDescription ? { description: restoreBpayDescription } : {}),
           confidence: 'Manual' as const // Mark as manually edited
         }
       }
@@ -689,7 +702,8 @@ export function TransactionTable({
     // Notify parent component with confidence update
     if (onTransactionUpdate) {
       onTransactionUpdate(txId, { 
-        category: newCategory,
+        category: normalizedCategory,
+        ...(restoreBpayDescription ? { description: restoreBpayDescription } : {}),
         confidence: 'Manual'
       })
     }

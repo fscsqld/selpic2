@@ -7,6 +7,10 @@
  *
  * ATO bank deposits (NON_TAXABLE_ATO_GST_REFUND) are Cash — not a GST payable
  * reduction labelled “prior BAS credits”.
+ *
+ * ATO BPAY remittances (`EXPENSE_ATO_GST_BAS`) settle that liability — subtract
+ * payments after the prior quarter end (through as-at) so a $765 GST payment
+ * clears the ~$765 Q4 due.
  */
 
 import {
@@ -22,9 +26,34 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100
 }
 
+function txDate(tx: Transaction): string {
+  return String(tx.date || '').slice(0, 10)
+}
+
+/**
+ * Sum ATO GST/BAS remittance debits after `afterDate` (exclusive) through `asAtDate`.
+ * Used to clear the latest quarter's outstanding payable once BPAY settles it.
+ */
+export function sumAtoGstBasPaymentsSince(
+  transactions: Transaction[],
+  afterDate: string,
+  asAtDate: string
+): number {
+  let sum = 0
+  for (const tx of transactions) {
+    if (tx.category !== 'EXPENSE_ATO_GST_BAS') continue
+    const debit = Math.abs(Number(tx.debit) || 0)
+    if (debit <= 0) continue
+    const d = txDate(tx)
+    if (!d || d <= afterDate || d > asAtDate) continue
+    sum += debit
+  }
+  return roundMoney(sum)
+}
+
 export type OutstandingBasGstPosition = {
   latestQuarter: GstQuarterSlice | null
-  /** max(0, latest quarter 1A − 1B) — amount still due for that BAS */
+  /** max(0, latest quarter 1A − 1B − ATO remittances) — amount still due for that BAS */
   outstandingPayable: number
   /** max(0, latest quarter 1B − 1A) */
   outstandingReceivable: number
@@ -32,6 +61,8 @@ export type OutstandingBasGstPosition = {
   periodNetPayable: number
   /** Prior quarters' net credits already in the window (e.g. Q3 ~$18 refund) */
   settledPriorCreditsInPeriod: number
+  /** ATO GST/BAS BPAY debits applied against the latest quarter liability */
+  atoGstPaymentsApplied: number
 }
 
 /**
@@ -49,6 +80,7 @@ export function resolveOutstandingBasGstPosition(
     outstandingReceivable: 0,
     periodNetPayable: 0,
     settledPriorCreditsInPeriod: 0,
+    atoGstPaymentsApplied: 0,
   }
   if (!gstRegistered || accountType === 'individual' || transactions.length === 0) {
     return empty
@@ -75,11 +107,22 @@ export function resolveOutstandingBasGstPosition(
   }
 
   const latest = slices[slices.length - 1]
+  const priorEnd =
+    slices.length >= 2 ? slices[slices.length - 2].endDate : '0000-01-01'
   const latestNet = roundMoney(latest.gstPayable - latest.gstClaimable)
-  const outstandingPayable = latestNet > 0 ? latestNet : 0
-  const outstandingReceivable = latestNet < 0 ? roundMoney(-latestNet) : 0
+  const atoGstPaymentsApplied = sumAtoGstBasPaymentsSince(
+    transactions,
+    priorEnd,
+    asAtDate
+  )
+  const netAfterPayments = roundMoney(latestNet - atoGstPaymentsApplied)
+  const outstandingPayable = netAfterPayments > 0 ? netAfterPayments : 0
+  const outstandingReceivable =
+    latestNet < 0 && atoGstPaymentsApplied === 0
+      ? roundMoney(-latestNet)
+      : 0
   const settledPriorCreditsInPeriod = roundMoney(
-    Math.max(0, outstandingPayable - periodNetPayable)
+    Math.max(0, Math.max(0, latestNet) - periodNetPayable)
   )
 
   return {
@@ -88,5 +131,6 @@ export function resolveOutstandingBasGstPosition(
     outstandingReceivable,
     periodNetPayable,
     settledPriorCreditsInPeriod,
+    atoGstPaymentsApplied,
   }
 }

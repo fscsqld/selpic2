@@ -27,6 +27,7 @@ const OVERRIDEABLE_MISCLASSIFICATIONS = new Set([
   'EXPENSE_CLEANING_SUPPLIES', // e.g. Oomenrgy OCR → Fuel
   'EXPENSE_ATO_GST_BAS', // ATO I002 refund mis-filed as expense
   'EXPENSE_OFFICE_SUPPLIES', // e.g. Nab Intnl Tran Fee mis-filed as office
+  'EXPENSE_FUEL_TRAVEL', // e.g. Officeworks UPP MT GRV mis-read as 7-Eleven / BPAY as BP
   'NON_TAXABLE_DIRECTOR_REIMBURSEMENT', // e.g. Initial capital mis-filed as reimbursement
   'UNCATEGORIZED',
 ])
@@ -43,9 +44,10 @@ const STRONG_OVERRIDE_CATEGORIES = new Set([
   'EXPENSE_CLEANING_SUBCONTRACTOR',
   'EXPENSE_ACCOUNTING_PROFESSIONAL_FEES',
   'EXPENSE_MARKETING',
-  'EXPENSE_OFFICE_SUPPLIES',
+  'EXPENSE_OFFICE_SUPPLIES', // Officeworks / Signet win over false fuel
   'EXPENSE_BANK_FEES_INTEREST',
   'EXPENSE_FUEL_TRAVEL',
+  'EXPENSE_ATO_GST_BAS', // BPAY ATO remittance wins over false BP fuel
   'INCOME_SALES_CLEANING',
 ])
 
@@ -61,6 +63,12 @@ export function applyKnownExpenseCategoriesIfMissing<T extends Tx>(
       : loadDirectorNameFromStorage()
 
   return dateRepaired.map((tx) => {
+    // Admin Manual edits must survive refresh. Learned fuzzy mappings may be wrong
+    // (e.g. BPAY ATO → applied to BPAY Signet) — allow strong company rules to correct.
+    if (tx.confidence === 'Manual') {
+      return tx
+    }
+
     const company = detectSelpicCompanyRule(
       tx.description || '',
       tx.debit,

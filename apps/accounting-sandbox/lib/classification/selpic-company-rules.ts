@@ -301,5 +301,46 @@ export function detectSelpicCompanyRule(
     }
   }
 
+  // Officeworks — office supplies (never fuel via Upper Gravatt suburb token)
+  if (
+    hasDebit(debit, credit) &&
+    (text.includes('OFFICEWORKS') || text.includes('OFFICE WORKS'))
+  ) {
+    return {
+      category: 'EXPENSE_OFFICE_SUPPLIES',
+      department: 'cleaning',
+      confidence: 0.96,
+      reason: 'Officeworks — office supplies',
+    }
+  }
+
+  // Signet (often via BPAY) — office supplies, not ATO
+  if (hasDebit(debit, credit) && text.includes('SIGNET')) {
+    return {
+      category: 'EXPENSE_OFFICE_SUPPLIES',
+      department: 'cleaning',
+      confidence: 0.94,
+      reason: 'Signet Pty Ltd — office supplies',
+    }
+  }
+
+  // Internet BPAY to ATO — remittance only (never bare GST/BAS; commercial BPAY may say GST)
+  if (
+    hasDebit(debit, credit) &&
+    (text.includes('BPAY') || text.includes('B-PAY') || text.includes('B PAY')) &&
+    (text.includes('ATO') ||
+      text.includes('ACTIVITY STATEMENT') ||
+      text.includes('AUSTRALIAN TAXATION') ||
+      /\bI00\d\b/.test(text)) &&
+    !text.includes('SIGNET')
+  ) {
+    return {
+      category: 'EXPENSE_ATO_GST_BAS',
+      department: 'cleaning',
+      confidence: 0.96,
+      reason: 'Internet BPAY remittance to ATO',
+    }
+  }
+
   return null
 }
