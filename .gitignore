@@ -44,3 +44,7 @@ data/agent/community-draft-queue.json
 data/agent/fundraising-outreach-replies.json
 data/agent/agent-runs.json
 data/agent/site-review-reports.json
+
+# Local-only security brainstorming (never commit — keep out of GitHub)
+.cursor/rules/selpic-agent-security-sector-scope.mdc
+.cursor/rules/selpic-security-incident-awareness.mdc
