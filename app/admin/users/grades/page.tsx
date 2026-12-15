@@ -32,8 +32,8 @@ import {
 import { syncVipManualGradeOverrideToServer } from '@/lib/admin/syncVipManualGradeOverride'
 import {
   type AuthUserListRow,
+  authRowToShopProfileSeed,
   countsTowardVipSummary,
-  displayNameFromAuthRow,
   isAuthVipCustomerCandidate,
   normalizeAuthEmail,
 } from '@/lib/authCustomerRoster'
@@ -86,12 +86,7 @@ export default function GradeStatusMonitoringPage() {
       const list = Array.isArray(j.users) ? j.users : []
       const candidates = list.filter(isAuthVipCustomerCandidate)
       ensureShopProfilesFromAuth(
-        candidates.map((row: AuthUserListRow) => ({
-          id: row.id,
-          email: normalizeAuthEmail(row.email),
-          name: displayNameFromAuthRow(row),
-          createdAt: row.created_at || undefined,
-        }))
+        candidates.map((row: AuthUserListRow) => authRowToShopProfileSeed(row))
       )
       setAuthVipEmailSet(
         new Set(

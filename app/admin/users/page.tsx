@@ -54,8 +54,8 @@ import {
 } from '@/lib/shopProfileUsers'
 import {
   type AuthUserListRow,
+  authRowToShopProfileSeed,
   countsTowardVipSummary,
-  displayNameFromAuthRow,
   isAuthVipCustomerCandidate,
   isTestCustomerEmail,
   normalizeAuthEmail,
@@ -114,12 +114,7 @@ export default function UserManagementPage() {
       const list = Array.isArray(j.users) ? j.users : []
       const candidates = list.filter(isAuthVipCustomerCandidate)
       ensureShopProfilesFromAuth(
-        candidates.map((row: AuthUserListRow) => ({
-          id: row.id,
-          email: normalizeAuthEmail(row.email),
-          name: displayNameFromAuthRow(row),
-          createdAt: row.created_at || undefined,
-        }))
+        candidates.map((row: AuthUserListRow) => authRowToShopProfileSeed(row))
       )
       setAuthVipEmailSet(
         new Set(
@@ -1614,8 +1609,15 @@ export default function UserManagementPage() {
                   <div className="space-y-3 text-sm">
                   <div><span className="text-gray-500">{t('admin.users.modals.viewUser.name')}:</span> <span className="text-gray-900">{selectedUser.name}</span></div>
                   <div><span className="text-gray-500">{t('admin.users.modals.viewUser.email')}:</span> <span className="text-gray-900">{selectedUser.email}</span></div>
-                  <div><span className="text-gray-500">{t('admin.users.modals.viewUser.phone')}:</span> <span className="text-gray-900">{formatAuPhone(selectedUser.phone)}</span></div>
-                  <div><span className="text-gray-500">{t('admin.users.modals.viewUser.address')}:</span> <span className="text-gray-900">{selectedUser.address || '-'}</span></div>
+                  {(() => {
+                    const viewContact = getDisplayContact(selectedUser)
+                    return (
+                      <>
+                        <div><span className="text-gray-500">{t('admin.users.modals.viewUser.phone')}:</span> <span className="text-gray-900">{formatAuPhone(viewContact.phone)}</span></div>
+                        <div><span className="text-gray-500">{t('admin.users.modals.viewUser.address')}:</span> <span className="text-gray-900">{viewContact.address || '-'}</span></div>
+                      </>
+                    )
+                  })()}
                   
                   {/* VIP 등급 정보 */}
                   <div className="border-t pt-3 mt-3">

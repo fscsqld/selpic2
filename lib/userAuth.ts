@@ -1,6 +1,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { useAdminAuth } from '@/lib/adminAuth'
+import {
+  contactFieldsFromAuthMetadata,
+  mergeShopProfileContact,
+} from '@/lib/authCustomerRoster'
 import { isValidAuPhone } from '@/lib/phone'
 
 const USER_AUTH_DEBUG =
@@ -52,9 +56,16 @@ interface UserAuthState {
   setKeepLoggedIn: (keepLoggedIn: boolean) => void
   changePassword: (userId: string, currentPassword: string, newPassword: string) => Promise<boolean> // 비밀번호 변경 함수 추가
   initializeDemoUser: () => void // 데모 사용자 초기화 함수 추가
-  /** Upsert local shop profiles from Auth VIP customer rows (by email). */
+  /** Upsert local shop profiles from Auth VIP customer rows (by email). Fills blank phone/address from Auth. */
   ensureShopProfilesFromAuth: (
-    rows: Array<{ id: string; email: string; name: string; createdAt?: string }>
+    rows: Array<{
+      id: string
+      email: string
+      name: string
+      createdAt?: string
+      phone?: string
+      address?: string
+    }>
   ) => number
   /** After Supabase Auth sign-in: mirror session into local profile for checkout / VIP features. */
   establishSessionFromSupabaseUser: (sbUser: {
@@ -172,32 +183,44 @@ export const useUserAuth = create<UserAuthState>()(
         for (const row of rows) {
           const email = (row.email || '').trim().toLowerCase()
           if (!email) continue
+          const authContact = {
+            phone: (row.phone || '').trim(),
+            address: (row.address || '').trim(),
+          }
           const existing = byEmail.get(email)
           if (existing) {
-            if (
-              row.id &&
+            const idx = next.findIndex((u) => u.id === existing.id)
+            if (idx < 0) continue
+            const mergedContact = mergeShopProfileContact(existing, authContact)
+            const shouldUpgradeId =
+              Boolean(row.id) &&
               existing.id !== row.id &&
               /^\d+$/.test(String(existing.id || ''))
-            ) {
-              const idx = next.findIndex((u) => u.id === existing.id)
-              if (idx >= 0) {
-                next[idx] = {
-                  ...existing,
-                  id: row.id,
-                  name: existing.name || row.name,
-                  createdAt: existing.createdAt || row.createdAt,
-                }
-                byEmail.set(email, next[idx])
-                changed = true
-              }
+            const nextPhone = mergedContact.phone
+            const nextAddress = mergedContact.address
+            const contactChanged =
+              (existing.phone || '').trim() !== nextPhone ||
+              (existing.address || '').trim() !== nextAddress
+            const nameChanged = !existing.name && Boolean(row.name)
+            if (!shouldUpgradeId && !contactChanged && !nameChanged) continue
+            next[idx] = {
+              ...existing,
+              id: shouldUpgradeId ? row.id : existing.id,
+              name: existing.name || row.name,
+              createdAt: existing.createdAt || row.createdAt,
+              phone: nextPhone,
+              address: nextAddress || existing.address,
             }
+            byEmail.set(email, next[idx])
+            changed = true
             continue
           }
           const profile: User = {
             id: row.id || `auth-${Date.now()}-${added}`,
             email,
             name: row.name || email.split('@')[0] || 'Customer',
-            phone: '',
+            phone: authContact.phone,
+            address: authContact.address || undefined,
             createdAt: row.createdAt || new Date().toISOString(),
             canPost: true,
             isBanned: false,
@@ -495,18 +518,20 @@ export const useUserAuth = create<UserAuthState>()(
           : `user_${id.replace(/-/g, '').slice(0, 20)}@session.local`
         get().initializeDemoUser()
         const { users } = get()
-        let local = users.find((u) => (u.email || '').trim().toLowerCase() === email)
+        const local = users.find((u) => (u.email || '').trim().toLowerCase() === email)
         const metaName =
           (typeof sbUser.user_metadata?.name === 'string' && sbUser.user_metadata.name) ||
           (typeof sbUser.user_metadata?.full_name === 'string' && sbUser.user_metadata.full_name) ||
           email.split('@')[0] ||
           'Customer'
+        const authContact = contactFieldsFromAuthMetadata(sbUser.user_metadata)
         if (!local) {
           const newLocal: User = {
             id: sbUser.id,
             email,
             name: metaName,
-            phone: '',
+            phone: authContact.phone,
+            address: authContact.address || undefined,
             createdAt: new Date().toISOString(),
             canPost: true,
             isBanned: false,
@@ -521,12 +546,26 @@ export const useUserAuth = create<UserAuthState>()(
           })
           return
         }
+        const mergedContact = mergeShopProfileContact(local, authContact)
+        const patched: User = {
+          ...local,
+          password: undefined,
+          name: local.name || metaName,
+          phone: mergedContact.phone,
+          address: mergedContact.address || local.address,
+        }
+        const contactChanged =
+          (local.phone || '').trim() !== (patched.phone || '').trim() ||
+          (local.address || '').trim() !== (patched.address || '').trim()
         set({
           isLoggedIn: true,
           isDemo: false,
-          user: { ...local, password: undefined, name: local.name || metaName },
+          user: patched,
           keepLoggedIn: true,
           lastActivity: Date.now(),
+          users: contactChanged
+            ? users.map((u) => (u.id === local.id ? { ...u, phone: patched.phone, address: patched.address } : u))
+            : users,
         })
       },
     }),

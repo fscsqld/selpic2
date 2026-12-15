@@ -4,22 +4,39 @@ globs: app/admin/users/**
 alwaysApply: false
 ---
 
-# Admin Users table empty fields & Last Payment (learned 2026-09-29)
+# Admin Users table empty fields & Last Payment (learned 2026-09-29; product intent 2026-12-15)
 
 Roster fixture: EMMA, Andrew YOON, Maha, Christine Chang.
+
+## Product invariant (Admin User Management)
+
+**Admin → Users (Shop profiles & VIP) is supposed to show customer contact for ops** — name, email, phone, address columns exist for that reason. Empty Contact/Address for a real registered customer is **not** “finished e‑commerce normal”; it is a **known sync/display gap**.
+
+| Field | Signup | Correct Admin expectation | Empty is OK only when |
+|---|-----|---|---|
+| **Phone** | **Required** → Auth `user_metadata.phone` | Should appear on Users table / View | Never for a successful storefront register (unless data never saved) |
+| **Address** | **Optional** → Auth `user_metadata.address` if filled | Should appear if customer entered it at signup **or** from latest order shipping | Customer left address blank **and** has no order with shipping |
+| **Email / name** | Required | Always from Auth / profile | — |
+
+**Correct product behavior (shipped 2026-12-15 local):** copy Auth signup metadata into shop profile via `authRowToShopProfileSeed` + `ensureShopProfilesFromAuth` / `establishSessionFromSupabaseUser` (`mergeShopProfileContact` fills blanks only). Keep table order fallback; View User modal uses the same `getDisplayContact` helper.
+
+**Do not** tell the owner that blank phone after required signup is “generally fine.”
+**Do not** wipe non-empty shop profile phone/address with empty Auth metadata.
 
 ## VIP / row updates on the same page
 
 `handleSaveGrade` → `updateUser` (Zustand). The table reads `users` → **same Admin tab updates VIP Grade immediately** after Save (modal closes). Server override is separate (`vip_manual_grade_overrides`); other browsers need their own hydrate/sync.
 
-## Why Contact / Address are often `-`
+## Why Contact / Address were often `-` (pre-fix gap)
 
-| Column | Reads from | Why empty |
+| Column | Reads from | Why empty before sync fix |
 |---|---|---|
-| **Contact** | Shop profile `user.phone` | Auth signup / `establishSessionFromSupabaseUser` seeds `phone: ''`. Checkout phone goes on the **order**, not auto-back to profile |
-| **Address** | Shop profile `user.address` | Same — shipping address lives on `order.address`, not profile |
+| **Contact** | Shop profile `user.phone` | Auth signup stored phone in metadata, but session/roster sync seeded `phone: ''` |
+| **Address** | Shop profile `user.address` | Same; plus signup address is optional |
 
-Orders with sales (e.g. Christine `$54.34`) may still show `-` on Contact/Address until UI falls back to latest order phone / `address.asSingleLine`.
+After sync fix: blank phone for a successful register should fill on Admin Users load / customer login. Address still blank when never entered and no order shipping.
+
+Table + View User use `getDisplayContact` (profile → latest order).
 
 **Not** caused by homepage redesign wiping Auth fields.
 

@@ -60,3 +60,51 @@ export function displayNameFromAuthRow(row: AuthUserListRow): string {
   const email = normalizeAuthEmail(row.email)
   return email.split('@')[0] || 'Customer'
 }
+
+/** Phone/address from Auth user_metadata (storefront register writes these keys). */
+export function contactFieldsFromAuthMetadata(
+  meta?: Record<string, unknown> | null
+): { phone: string; address: string } {
+  const u = meta || {}
+  const phone = typeof u.phone === 'string' ? u.phone.trim() : ''
+  const address = typeof u.address === 'string' ? u.address.trim() : ''
+  return { phone, address }
+}
+
+/**
+ * Prefer existing shop-profile contact; fill only blank fields from Auth.
+ * Never wipe a non-empty profile phone/address with empty metadata.
+ */
+export function mergeShopProfileContact(
+  existing: { phone?: string; address?: string } | null | undefined,
+  fromAuth: { phone?: string; address?: string } | null | undefined
+): { phone: string; address: string } {
+  const existingPhone = (existing?.phone || '').trim()
+  const existingAddress = (existing?.address || '').trim()
+  const authPhone = (fromAuth?.phone || '').trim()
+  const authAddress = (fromAuth?.address || '').trim()
+  return {
+    phone: existingPhone || authPhone,
+    address: existingAddress || authAddress,
+  }
+}
+
+/** Map Auth list row → shop profile seed (Users + Grades roster sync). */
+export function authRowToShopProfileSeed(row: AuthUserListRow): {
+  id: string
+  email: string
+  name: string
+  createdAt?: string
+  phone: string
+  address: string
+} {
+  const contact = contactFieldsFromAuthMetadata(row.user_metadata)
+  return {
+    id: row.id,
+    email: normalizeAuthEmail(row.email),
+    name: displayNameFromAuthRow(row),
+    createdAt: row.created_at || undefined,
+    phone: contact.phone,
+    address: contact.address,
+  }
+}
