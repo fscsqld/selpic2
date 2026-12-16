@@ -1,50 +1,28 @@
 import type { MetadataRoute } from 'next'
 import { readCatalogProducts } from '@/lib/server/catalogStore'
+import { readCmsNavForSitemap } from '@/lib/server/readCmsNavForSitemap'
 import { getPublicSiteUrl } from '@/lib/publicSiteUrl'
+import { buildStorefrontSitemapListingPaths } from '@/lib/storefrontSitemapPaths'
 
 /**
  * Public SEO URLs only. Private cart/checkout/account paths are omitted (also Disallow in robots.ts).
+ * Inactive CMS collections and hubs stay out until they are turned back on.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = getPublicSiteUrl()
   const now = new Date()
-  const catalog = await readCatalogProducts()
+  const [catalog, cmsNav] = await Promise.all([
+    readCatalogProducts(),
+    readCmsNavForSitemap(),
+  ])
   const latestCatalogUpdate = catalog
     .map((p) => (p.updatedAt ? Date.parse(p.updatedAt) : NaN))
     .filter((v) => Number.isFinite(v))
     .reduce((max, v) => Math.max(max, v), 0)
   const catalogLastModified = latestCatalogUpdate ? new Date(latestCatalogUpdate) : now
 
-  const paths: {
-    path: string
-    priority: number
-    changeFrequency: MetadataRoute.Sitemap[0]['changeFrequency']
-  }[] = [
-    { path: '', priority: 1, changeFrequency: 'weekly' },
-    { path: '/stickers', priority: 0.9, changeFrequency: 'weekly' },
-    { path: '/stickers/custom', priority: 0.85, changeFrequency: 'monthly' },
-    { path: '/stickers/basic', priority: 0.75, changeFrequency: 'weekly' },
-    { path: '/stickers/kids', priority: 0.75, changeFrequency: 'weekly' },
-    { path: '/stickers/office', priority: 0.75, changeFrequency: 'weekly' },
-    { path: '/stickers/premium', priority: 0.75, changeFrequency: 'weekly' },
-    { path: '/stickers/set', priority: 0.75, changeFrequency: 'weekly' },
-    { path: '/stamp', priority: 0.7, changeFrequency: 'weekly' },
-    { path: '/phone-cases', priority: 0.5, changeFrequency: 'monthly' },
-    { path: '/hot-goods', priority: 0.9, changeFrequency: 'weekly' },
-    { path: '/custom-design', priority: 0.75, changeFrequency: 'monthly' },
-    { path: '/fundraising', priority: 0.7, changeFrequency: 'monthly' },
-    { path: '/about', priority: 0.6, changeFrequency: 'monthly' },
-    { path: '/contact', priority: 0.65, changeFrequency: 'monthly' },
-    { path: '/help', priority: 0.55, changeFrequency: 'monthly' },
-    { path: '/benefits', priority: 0.55, changeFrequency: 'monthly' },
-    { path: '/community', priority: 0.55, changeFrequency: 'weekly' },
-    { path: '/privacy', priority: 0.4, changeFrequency: 'yearly' },
-    { path: '/terms', priority: 0.4, changeFrequency: 'yearly' },
-    { path: '/refund', priority: 0.4, changeFrequency: 'yearly' },
-    { path: '/promo-codes', priority: 0.35, changeFrequency: 'monthly' },
-  ]
-
-  const staticEntries = paths.map(({ path: routePath, priority, changeFrequency }) => ({
+  const listingPaths = buildStorefrontSitemapListingPaths(cmsNav)
+  const staticEntries = listingPaths.map(({ path: routePath, priority, changeFrequency }) => ({
     url: `${base}${routePath}`,
     lastModified: now,
     changeFrequency,

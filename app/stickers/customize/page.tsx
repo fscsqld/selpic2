@@ -16,6 +16,7 @@ import { isMixedLabelsProduct } from '@/lib/mixedLabelsProduct'
 import { TWO_LINE_SURCHARGE_DEFAULT as DEFAULT_TWO_LINE_SURCHARGE } from '@/lib/orderCustomizationSurcharge'
 import {
   buildStickerSheetBundleCustomizations,
+  defaultStickerPackBundle,
   getStickerSheetBundles,
   productHasStickerPackOptions,
   type StickerSheetBundle,
@@ -238,7 +239,7 @@ function StickerCustomizeContent() {
   const selectedStickerPack = useMemo((): StickerSheetBundle | null => {
     if (!stickerPackOptionsEnabled || stickerPackBundles.length === 0) return null
     const found = stickerPackBundles.find((b) => b.id === selectedStickerPackId)
-    return found ?? stickerPackBundles[0] ?? null
+    return found ?? defaultStickerPackBundle(stickerPackBundles) ?? null
   }, [stickerPackOptionsEnabled, stickerPackBundles, selectedStickerPackId])
 
   useEffect(() => {
@@ -246,8 +247,7 @@ function StickerCustomizeContent() {
       setSelectedStickerPackId('')
       return
     }
-    const preferThree = stickerPackBundles.find((b) => b.sheets === 3)
-    const fallback = preferThree ?? stickerPackBundles[stickerPackBundles.length - 1]
+    const fallback = defaultStickerPackBundle(stickerPackBundles)
     if (!selectedStickerPackId || !stickerPackBundles.some((b) => b.id === selectedStickerPackId)) {
       setSelectedStickerPackId(fallback?.id ?? stickerPackBundles[0].id)
     }

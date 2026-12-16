@@ -1,7 +1,7 @@
 import {
   resolveStickerSheetLayout,
   type StickerLayoutProductInput,
-} from '@/lib/stickerSheetLayout'
+} from './stickerSheetLayout'
 
 export type StickerSheetBundle = {
   id: string
@@ -91,6 +91,14 @@ export function findStickerSheetBundle(
   const id = (bundleId || '').trim()
   if (!id) return bundles[0]
   return bundles.find((b) => b.id === id) ?? bundles[0]
+}
+
+/** Default pack on customize: cheapest / listing "from" price, then fewest sheets. */
+export function defaultStickerPackBundle(
+  bundles: StickerSheetBundle[]
+): StickerSheetBundle | undefined {
+  if (!bundles.length) return undefined
+  return [...bundles].sort((a, b) => a.price - b.price || a.sheets - b.sheets)[0]
 }
 
 export function isStickerPackCartCustomizations(

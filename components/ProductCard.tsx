@@ -21,6 +21,7 @@ import { isStickerSheetSpecDescription } from '@/lib/stickerSheetSpecDescription
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 import { resolveStorefrontImageSrc } from '@/lib/optimizeStorefrontImageUrl'
 import ProductLikeButton from '@/components/ProductLikeButton'
+import { storefrontCategoryLabel } from '@/lib/storefrontCategoryLabel'
 
 export type { ProductCardImageLayout }
 
@@ -189,7 +190,8 @@ export default function ProductCard({
     typeof product.reviews === 'number' && Number.isFinite(product.reviews)
       ? Math.max(0, product.reviews)
       : 0
-  const chipLabel = (product.subcategory || '').trim() || product.category
+  const showVisibleRating = showCatalogRating && reviewCount > 0
+  const chipLabel = (product.subcategory || '').trim() || storefrontCategoryLabel(product.category)
   const badgeSizeClass = fullBleed
     ? // Full hub: Mixed Labels art is portrait inside h-56+contain — same text-xs reads huge vs filled Basic sheets.
       'text-[10px] leading-tight px-1.5 py-0.5'
@@ -333,7 +335,7 @@ export default function ProductCard({
               </div>
             ) : null}
 
-            {showCatalogRating ? (
+            {showVisibleRating ? (
               <div className="flex items-center mb-1">
                 <div className="flex items-center">
                   {[...Array(5)].map((_, i) => (
@@ -448,15 +450,17 @@ export default function ProductCard({
             <div className="flex items-center justify-between">
               <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded flex items-center space-x-1">
                 <Tag size={12} />
-                <span>{product.category}</span>
+                <span>{storefrontCategoryLabel(product.category)}</span>
               </span>
 
+              {showVisibleRating ? (
               <div className="flex items-center space-x-1">
                 <Star size={14} className="text-yellow-400 fill-current" />
                 <span className="text-sm text-gray-600">
-                  {typeof product.rating === 'number' ? product.rating.toFixed(1) : '4.8'}
+                  {(product.rating as number).toFixed(1)}
                 </span>
               </div>
+              ) : null}
             </div>
 
             <div className="flex space-x-2 pt-2">

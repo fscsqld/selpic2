@@ -13,3 +13,9 @@ export function resolveProductCardImageLayout(
 export function productCardHasCatalogRating(rating: unknown): boolean {
   return typeof rating === 'number' && Number.isFinite(rating) && rating > 0
 }
+
+/** Stars stay hidden until a real review count exists. */
+export function productCardHasVisibleRating(rating: unknown, reviews: unknown): boolean {
+  const count = typeof reviews === 'number' && Number.isFinite(reviews) ? reviews : 0
+  return productCardHasCatalogRating(rating) && count > 0
+}

@@ -11,6 +11,7 @@ import {
   pickBestStorefrontSearchPage,
   type StorefrontSearchPageHit,
 } from '@/lib/storefrontSearchPages'
+import { storefrontCategoryLabel } from '@/lib/storefrontCategoryLabel'
 
 type SearchProduct = {
   id: string
@@ -50,7 +51,8 @@ function filterProducts(products: SearchProduct[], query: string): SearchProduct
     return (
       product.name.toLowerCase().includes(q) ||
       (product.description || '').toLowerCase().includes(q) ||
-      (product.category || '').toLowerCase().includes(q)
+      (product.category || '').toLowerCase().includes(q) ||
+      storefrontCategoryLabel(product.category).toLowerCase().includes(q)
     )
   })
 }
@@ -238,7 +240,7 @@ export default function HeaderSearchPanel({ products, onClose }: Props) {
                           </div>
                           <div className="flex-1 min-w-0">
                             <h4 className="font-medium text-gray-900 truncate">{product.name}</h4>
-                            <p className="text-sm text-gray-500 truncate">{product.category}</p>
+                            <p className="text-sm text-gray-500 truncate">{storefrontCategoryLabel(product.category)}</p>
                             <p className="text-lg font-bold text-pink-600">
                               ${Number(product.price || 0).toFixed(2)}
                             </p>
