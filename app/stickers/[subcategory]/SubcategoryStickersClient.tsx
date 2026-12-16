@@ -11,6 +11,7 @@ import ProductCard from '@/components/ProductCard'
 import { useStorefrontProducts } from '@/lib/useStorefrontProducts'
 import type { Product } from '@/lib/store'
 import { productMatchesStickersSubcategorySlug } from '@/lib/stickersSubcategoryHref'
+import type { ResolvedStickersCollection } from '@/lib/stickersCollectionSeo'
 
 const ProductImage = ({ src, alt, className }: { 
   src: string, 
@@ -55,8 +56,10 @@ const ProductImage = ({ src, alt, className }: {
 
 export default function SubcategoryStickersClient({
   initialProducts = [],
+  initialCollection = null,
 }: {
   initialProducts?: Product[]
+  initialCollection?: ResolvedStickersCollection | null
 }) {
   const params = useParams()
   const subcategorySlug = params?.subcategory as string
@@ -90,7 +93,7 @@ export default function SubcategoryStickersClient({
 
   // URL에서 서브카테고리 슬러그 추출 (예: /stickers/basic -> basic)
   // linkUrl/title 둘 다 슬러그로 비교해 매칭 복원
-  const subcategoryInfo = isMounted && contentHydrated
+  const liveSubcategoryInfo = isMounted && contentHydrated
     ? subcategoryItems.find((item) => {
         if (item.category !== 'stickers') return false
         const titleSlug = normalizeString(item.title)
@@ -100,6 +103,7 @@ export default function SubcategoryStickersClient({
         return requestedSlug === titleSlug || (linkSlug && requestedSlug === linkSlug)
       })
     : null
+  const subcategoryInfo = liveSubcategoryInfo || initialCollection
   
   const subcategoryProductsFiltered = products.filter(product => {
     if (product.category !== 'Stickers') return false
@@ -131,7 +135,6 @@ export default function SubcategoryStickersClient({
       console.log('🔍 [SubcategoryPage] 필터링 정보:', {
         subcategorySlug,
         subcategoryInfoTitle: subcategoryInfo?.title,
-        subcategoryInfoLinkUrl: subcategoryInfo?.linkUrl,
         totalProducts: products.length,
         stickersProducts: products.filter((p) => p.category === 'Stickers').length,
         filteredProducts: subcategoryProducts.length,
@@ -144,12 +147,14 @@ export default function SubcategoryStickersClient({
   }, [subcategorySlug, subcategoryInfo, products, subcategoryProducts])
 
   // 서브카테고리 정보도 없고 상품도 없으면 404
-  if (isMounted && contentHydrated && !subcategoryInfo && subcategoryProducts.length === 0) {
+  if (isMounted && contentHydrated && !liveSubcategoryInfo && !initialCollection?.found && subcategoryProducts.length === 0) {
     return notFound()
   }
 
-  const pageTitle = subcategoryInfo?.pageTitle || `${subcategoryInfo?.title || subcategorySlug} Stickers`
-  const productsCountText = _hasHydrated ? `${subcategoryProducts.length} products` : '...'
+  const pageTitle =
+    subcategoryInfo?.pageTitle || `${subcategoryInfo?.title || initialCollection?.title || subcategorySlug} Stickers`
+  const productsCountText =
+    _hasHydrated || initialProducts.length > 0 ? `${subcategoryProducts.length} products` : '...'
   const pageSubtitle = subcategoryInfo?.pageSubtitle || `${subcategoryInfo?.description || ''} (${productsCountText})`
 
   return (

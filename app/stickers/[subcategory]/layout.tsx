@@ -1,28 +1,30 @@
 import type { Metadata } from 'next'
 import { buildPublicMetadata } from '@/lib/seo'
+import { readStorefrontCmsNav } from '@/lib/server/readStorefrontCmsSnapshot'
+import {
+  resolveStickersCollection,
+  shouldNoindexStickersCollection,
+  stickersCollectionDocumentTitle,
+  stickersCollectionMetaDescription,
+} from '@/lib/stickersCollectionSeo'
 
 type Props = {
   children: React.ReactNode
   params: Promise<{ subcategory: string }>
 }
 
-function titleFromSlug(slug: string): string {
-  const s = decodeURIComponent(slug || '')
-    .trim()
-    .replace(/[-_]+/g, ' ')
-  if (!s) return 'Sticker Collection'
-  return s.replace(/\b\w/g, (c) => c.toUpperCase())
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { subcategory } = await params
   const slug = (subcategory || '').trim().toLowerCase()
-  const label = titleFromSlug(slug)
+  const nav = await readStorefrontCmsNav()
+  const collection = resolveStickersCollection(slug, nav.subcategoryItems)
+  const noindex = shouldNoindexStickersCollection(slug, nav.subcategoryItems)
   return buildPublicMetadata({
-    path: `/stickers/${encodeURIComponent(slug)}`,
-    title: `${label} Stickers`,
-    description: `Shop ${label} stickers and labels at Selpic with quality print and personalization options across Australia.`,
-    keywords: [label, 'stickers', 'name labels', 'Selpic'],
+    path: `/stickers/${encodeURIComponent(collection.slug || slug)}`,
+    title: stickersCollectionDocumentTitle(collection),
+    description: stickersCollectionMetaDescription(collection),
+    keywords: [collection.title, collection.pageTitle, 'stickers', 'name labels', 'Selpic'],
+    robots: noindex ? { index: false, follow: true } : undefined,
   })
 }
 

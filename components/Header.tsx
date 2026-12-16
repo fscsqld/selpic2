@@ -407,7 +407,9 @@ export default function Header() {
   const cartItemCount = cart.reduce((total, item) => total + item.quantity, 0)
 
   // Company name: always from CMS "Company Name" row when present (avoid extra brand name when row inactive)
-  const companyName = getHeaderCompanyName(contentItems)
+  const liveCompanyName = getHeaderCompanyName(contentItems)
+  // Persist can rehydrate before first client paint; keep SSR defaults until mount.
+  const companyName = isMounted ? liveCompanyName : 'Selpic'
   const loginButton = headerContent.find(item => item.title === 'Login Button')
   const cartButton = headerContent.find(item => item.title === 'Cart Button')
   const searchButtonRow = contentItems.find(
@@ -433,85 +435,63 @@ export default function Header() {
   const hydrationSafeCartItemCount = isMounted ? cartItemCount : 0
   const logoItem = pickLogoImageItem(contentItems)
   /** Same source as home footer: CMS media (e.g. indexeddb) → static files under `public/` via `HeaderLogoImage`. */
-  const logoMediaSrc = (logoItem?.mediaUrl ?? '').trim()
+  const liveLogoMediaSrc = (logoItem?.mediaUrl ?? '').trim()
   /** When CMS "Use Logo Image" is on, show image (CMS URL, IndexedDB, or static `/images/*` fallbacks) — not company name text. */
-  const useLogoImage = !!logoItem?.isActive
+  const liveUseLogoImage = !!logoItem?.isActive
+  const logoMediaSrc = isMounted ? liveLogoMediaSrc : ''
+  const useLogoImage = isMounted ? liveUseLogoImage : true
 
   // Brand logo + company name: always `/` — CMS "Logo Click URL" / "Home Link" were often set to asset paths (e.g. `/public/image`).
   const LOGO_BRAND_HREF = '/' as const
 
   // Login Link URL: Login Button의 linkUrl 또는 기본값 '/login'
-  const loginLinkUrl = loginButton?.linkUrl || '/login'
+  const loginLinkUrl = isMounted ? loginButton?.linkUrl || '/login' : '/login'
   
   // Cart Link URL: Cart Button의 linkUrl 또는 기본값 '/cart'
-  const cartLinkUrl = cartButton?.linkUrl || '/cart'
+  const cartLinkUrl = isMounted ? cartButton?.linkUrl || '/cart' : '/cart'
 
   // 사이드바 메뉴 가져오기
   const sidebarMenuItems = getActiveSidebarMenuItems()
   
-  // 디버깅: 사이드바 메뉴 로드 확인
   useEffect(() => {
-    console.log('🔍 Sidebar menu items loaded:', sidebarMenuItems)
-    console.log('🔍 Stamp menu item:', sidebarMenuItems.find(item => item.title === '스탬프'))
-    console.log('🔍 Phone Cases menu item:', sidebarMenuItems.find(item => item.title === 'Phone Cases'))
-    console.log('🔍 Market S menu item:', sidebarMenuItems.find(item => item.title === 'Market S'))
-    console.log('🔍 Custom Design menu item:', sidebarMenuItems.find(item => item.title === 'Custom Design'))
-    console.log('🔍 Others menu item:', sidebarMenuItems.find(item => item.title === 'Others'))
-    
-    // 개발자 도구에서 사용할 수 있는 글로벌 함수 추가
-    if (typeof window !== 'undefined') {
-      (window as any).resetContentStore = () => {
-        const { resetToDefault } = useContentStore.getState()
-        resetToDefault()
-        console.log('✅ Content store reset via global function')
+    if (process.env.NODE_ENV !== 'development' || typeof window === 'undefined') return
+    const w = window as Window & { debugHeaderLogo?: () => unknown }
+    w.debugHeaderLogo = () => {
+      const { contentItems } = useContentStore.getState()
+      const logoRows = contentItems.filter(
+        (i) => i.section === 'header' && i.title === 'Logo Image'
+      )
+      const picked = pickLogoImageItem(contentItems)
+      const name = getHeaderCompanyName(contentItems)
+      const useLogo = !!picked?.isActive
+      console.log('[debugHeaderLogo] Company Name (shown when logo off):', name)
+      console.log('[debugHeaderLogo] Logo Image row count:', logoRows.length)
+      console.table(
+        logoRows.map((r) => ({
+          id: r.id,
+          isActive: r.isActive,
+          mediaUrlPrefix: (r.mediaUrl || '').slice(0, 80),
+        }))
+      )
+      console.log(
+        '[debugHeaderLogo] pickLogoImageItem:',
+        picked
+          ? {
+              id: picked.id,
+              isActive: picked.isActive,
+              mediaUrlPrefix: (picked.mediaUrl || '').slice(0, 80),
+            }
+          : null
+      )
+      console.log('[debugHeaderLogo] Header center uses logo (not text):', useLogo)
+      if (picked?.mediaUrl?.trim().startsWith('indexeddb://')) {
+        console.warn(
+          '[debugHeaderLogo] Logo URL is legacy indexeddb:// — re-upload in Admin → Images / Content.'
+        )
       }
-      (window as any).clearContentStore = () => {
-        const { resetToDefault } = useContentStore.getState()
-        resetToDefault()
-        console.log('✅ Content store reset to defaults (Supabase persist via Zustand)')
-        window.location.reload()
-      }
-
-      if (process.env.NODE_ENV === 'development') {
-        const w = window as any
-        w.debugHeaderLogo = () => {
-          const { contentItems } = useContentStore.getState()
-          const logoRows = contentItems.filter(
-            (i) => i.section === 'header' && i.title === 'Logo Image'
-          )
-          const picked = pickLogoImageItem(contentItems)
-          const name = getHeaderCompanyName(contentItems)
-          const useLogo = !!picked?.isActive
-          console.log('[debugHeaderLogo] Company Name (shown when logo off):', name)
-          console.log('[debugHeaderLogo] Logo Image row count:', logoRows.length)
-          console.table(
-            logoRows.map((r) => ({
-              id: r.id,
-              isActive: r.isActive,
-              mediaUrlPrefix: (r.mediaUrl || '').slice(0, 80),
-            }))
-          )
-          console.log(
-            '[debugHeaderLogo] pickLogoImageItem:',
-            picked
-              ? {
-                  id: picked.id,
-                  isActive: picked.isActive,
-                  mediaUrlPrefix: (picked.mediaUrl || '').slice(0, 80),
-                }
-              : null
-          )
-          console.log('[debugHeaderLogo] Header center uses logo (not text):', useLogo)
-          if (picked?.mediaUrl?.trim().startsWith('indexeddb://')) {
-            console.warn(
-              '[debugHeaderLogo] Logo URL is legacy indexeddb:// — re-upload in Admin → Images / Content.'
-            )
-          }
-          return { logoRows, picked, useLogoImage: useLogo, companyName: name }
-        }
-      }
+      return { logoRows, picked, useLogoImage: useLogo, companyName: name }
     }
-  }, [sidebarMenuItems])
+  }, [])
 
   // 서버와 클라이언트 렌더링 일치를 위해 로딩 상태 제거
   // 대신 마운트 후에만 동적 콘텐츠 표시
@@ -560,7 +540,6 @@ export default function Header() {
                   onClick={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
-                    console.log('🔍 Search button clicked')
                     setIsSearchOpen(true)
                   }}
                   type="button"
@@ -663,7 +642,6 @@ export default function Header() {
                 onClick={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  console.log('📱 Navigation menu button clicked')
                   setIsNavigationOpen(!isNavigationOpen)
                 }}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center p-3 text-gray-700 rounded-full transition-all duration-200 hover:text-[color:var(--color-brand-blue)] hover:bg-[rgba(52,170,220,0.12)]"

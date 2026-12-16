@@ -9,6 +9,7 @@ type PublicSeoInput = {
   title: string
   description: string
   keywords?: string[]
+  robots?: { index: boolean; follow?: boolean }
 }
 
 export function buildPublicMetadata(input: PublicSeoInput): Metadata {
@@ -44,5 +45,13 @@ export function buildPublicMetadata(input: PublicSeoInput): Metadata {
       description: input.description,
       images: [DEFAULT_OG_IMAGE],
     },
+    ...(input.robots
+      ? {
+          robots: {
+            index: input.robots.index,
+            follow: input.robots.follow !== false,
+          },
+        }
+      : {}),
   }
 }
