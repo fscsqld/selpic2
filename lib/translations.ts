@@ -61,7 +61,7 @@ export const translations = {
         },
         satisfaction: {
           title: '고객 만족',
-          description: '100% 만족하지 않으면 전액 환불'
+          description: '반품·환불은 Refund Policy와 Australian Consumer Law를 따릅니다'
         }
       },
       featured: {
@@ -1292,8 +1292,8 @@ export const translations = {
           error: '문의 전송 중 오류가 발생했습니다. 다시 시도해 주세요.'
         },
         satisfaction: {
-          title: '100% 고객 만족 보장',
-          subtitle: '만족하지 않으시면 전액 환불해 드립니다'
+          title: '반품·환불은 Refund Policy를 따릅니다',
+          subtitle: '하자, 파손, 잘못 배송된 상품은 Australian Consumer Law에 따라 처리합니다. 개봉한 Market S 퍼스널케어 제품은 위생상 변심 반품이 되지 않습니다.'
         },
         // Product ID and clipboard
         productId: '상품 ID',
@@ -1389,7 +1389,7 @@ export const translations = {
         },
         satisfaction: {
           title: 'Customer Satisfaction',
-          description: '100% refund if not satisfied'
+          description: 'Returns follow our Refund Policy and Australian Consumer Law'
         }
       },
       featured: {
@@ -2179,8 +2179,8 @@ export const translations = {
               error: 'An error occurred while sending your message. Please try again.'
             },
             satisfaction: {
-              title: '100% Satisfaction Guarantee',
-              subtitle: 'If you\'re not satisfied, we\'ll refund you in full'
+              title: 'Returns follow our Refund Policy',
+              subtitle: 'Faulty, damaged, or incorrectly supplied items are handled under Australian Consumer Law. Opened Market S personal-care items cannot be returned for change of mind.'
             },
             // Product ID and clipboard
             productId: 'Product ID',
