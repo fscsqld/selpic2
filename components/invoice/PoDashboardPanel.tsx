@@ -178,27 +178,25 @@ export default function PoDashboardPanel({ onOpenInCreator }: Props) {
       const filename = `${row.doc.poMeta.poNumber}_${(row.doc.vendor.name || 'Supplier')
         .replace(/[^\w\-]+/g, '_')
         .slice(0, 40)}.pdf`
-      await html2pdf()
-        .set({
-          margin: [8, 8, 8, 8],
-          filename,
-          image: { type: 'jpeg', quality: 0.96 },
-          html2canvas: {
-            scale: 2,
-            useCORS: true,
-            logging: false,
-            scrollX: 0,
-            scrollY: 0,
-            windowWidth: host.scrollWidth,
-          },
-          pagebreak: {
-            mode: ['css', 'legacy'],
-            avoid: ['.po-pdf-keep'],
-          },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        })
-        .from(host)
-        .save()
+      const opt = {
+        margin: [8, 8, 8, 8] as [number, number, number, number],
+        filename,
+        image: { type: 'jpeg' as const, quality: 0.96 },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          scrollX: 0,
+          scrollY: 0,
+          windowWidth: host.scrollWidth,
+        },
+        pagebreak: {
+          mode: ['css', 'legacy'] as ('css' | 'legacy')[],
+          avoid: ['.po-pdf-keep'],
+        },
+        jsPDF: { unit: 'mm' as const, format: 'a4' as const, orientation: 'portrait' as const },
+      }
+      await html2pdf().set(opt).from(host).save()
       scheduleLogAdminActivity({
         action: 'purchase_order_downloaded',
         target: row.doc.poMeta.poNumber,

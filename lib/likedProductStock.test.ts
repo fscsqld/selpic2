@@ -17,6 +17,14 @@ describe('resolveLikedProductStockStatus', () => {
     expect(resolveLikedProductStockStatus({ inStock: false })).toBe('out_of_stock')
   })
 
+  it('keeps current missing-inStock behaviour: quantity wins, otherwise unavailable', () => {
+    expect(resolveLikedProductStockStatus({ stockQuantity: 4 })).toBe('in_stock')
+    expect(resolveLikedProductStockStatus({ stockQuantity: 0 })).toBe('out_of_stock')
+    expect(resolveLikedProductStockStatus({})).toBe('unavailable')
+    expect(getStorefrontAvailablePurchaseQty({ stockQuantity: 4 })).toBe(4)
+    expect(isProductOutOfStock({})).toBe(true)
+  })
+
   it('marks missing catalog rows unavailable', () => {
     expect(resolveLikedProductStockStatus(null)).toBe('unavailable')
     expect(resolveLikedProductStockStatus(undefined)).toBe('unavailable')

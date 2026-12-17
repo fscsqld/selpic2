@@ -252,6 +252,30 @@ describe('getFreeShippingAddOnOffers', () => {
     expect(offers.some((row) => row.product.id === 'oos-sticker')).toBe(false)
   })
 
+  it('still recommends a qty-positive SKU when inStock is omitted', () => {
+    const maskWithoutFlag: FreeShippingCatalogProduct = {
+      ...mask,
+      inStock: undefined,
+      stockQuantity: 20,
+    }
+    const missingBoth: FreeShippingCatalogProduct = {
+      ...mask,
+      id: 'mask-unknown-stock',
+      inStock: undefined,
+      stockQuantity: undefined,
+    }
+    const offers = getFreeShippingAddOnOffers({
+      cart: [{ product: threePack, quantity: 3, customizations: {} }],
+      catalog: [maskWithoutFlag, missingBoth, threePack],
+      merchandiseSubtotal: 63,
+      freeShipping: freeOn,
+      shippingOptions,
+      currentChargedShipping: 11.7,
+    })
+    expect(offers.some((row) => row.product.id === 'mask-hyal')).toBe(true)
+    expect(offers.some((row) => row.product.id === 'mask-unknown-stock')).toBe(false)
+  })
+
   it('does not recommend sold-out or closed pre-order SKUs', () => {
     const offers = getFreeShippingAddOnOffers({
       cart: [{ product: threePack, quantity: 3, customizations: {} }],

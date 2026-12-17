@@ -10,8 +10,10 @@ import {
 /** Customer-facing stock state for liked / listing helpers. */
 export type LikedProductStockStatus = 'in_stock' | 'out_of_stock' | 'unavailable'
 
-type StockProduct = (Pick<Product, 'inStock' | 'stockQuantity'> &
-  Partial<MarketSPreorderFields>) | null | undefined
+type StockProduct =
+  | (Partial<Pick<Product, 'inStock' | 'stockQuantity'>> & Partial<MarketSPreorderFields>)
+  | null
+  | undefined
 
 /**
  * Resolve whether a catalog product can be bought.

@@ -2043,6 +2043,18 @@ export default function AdminOrdersPage() {
   )
 }
 
+type OrderEditItem = {
+  productId: string
+  name: string
+  price: number
+  quantity: number
+  image: string
+  customizations: OrderRecord['items'][number]['customizations']
+  buyerPersonalization?: OrderRecord['items'][number]['buyerPersonalization']
+  baseUnitPrice?: OrderRecord['items'][number]['baseUnitPrice']
+  customizationSurchargePerUnit?: OrderRecord['items'][number]['customizationSurchargePerUnit']
+}
+
 // Order Edit Form Component
 function OrderEditForm({ order, onSave, onCancel, T }: { order: any, onSave: (data: any) => void, onCancel: () => void, T: any }) {
   const [customer, setCustomer] = useState(order.customer)
@@ -2050,7 +2062,7 @@ function OrderEditForm({ order, onSave, onCancel, T }: { order: any, onSave: (da
   const [platformSource, setPlatformSource] = useState<OrderPlatformSource>(
     (ORDER_PLATFORM_SOURCES.includes(order.platformSource) ? order.platformSource : 'website') as OrderPlatformSource
   )
-  const [items, setItems] = useState(() =>
+  const [items, setItems] = useState<OrderEditItem[]>(() =>
     (order.items || []).map((it: OrderRecord['items'][number]) => ({
       productId: it.productId || 'manual-ship-label',
       name: it.name || '',

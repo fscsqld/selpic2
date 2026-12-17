@@ -8,8 +8,9 @@ export type PromoCodeLike = {
   isActive?: boolean
   isScheduled?: boolean
   scheduledActivationDate?: string | Date
-  startDate?: string
-  endDate?: string
+  /** CMS hydrates Date objects; server CMS JSON often keeps ISO strings. */
+  startDate?: string | Date
+  endDate?: string | Date
   usageLimit?: number
   usageCount?: number
   userUsageLimit?: number

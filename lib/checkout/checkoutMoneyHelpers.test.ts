@@ -178,6 +178,47 @@ describe('checkout money helpers (UI parity)', () => {
     ).toBe('10% off all items')
   })
 
+  it('accepts CMS Date windows the same way as ISO string windows', () => {
+    const now = new Date('2026-12-17T00:00:00.000Z')
+    const stickers = [{ productId: 'sticker-1', category: 'Stickers', price: 20 }]
+    const openDatePromo = {
+      code: 'DATE10',
+      discountType: 'percentage' as const,
+      discountValue: 10,
+      isActive: true,
+      startDate: new Date('2026-12-01T00:00:00.000Z'),
+      endDate: new Date('2026-12-31T00:00:00.000Z'),
+    }
+    expect(validatePromoCodeForCheckout(openDatePromo, 20, stickers, 0, now).valid).toBe(true)
+    expect(
+      validatePromoCodeForCheckout(
+        { ...openDatePromo, startDate: '2026-12-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z' },
+        20,
+        stickers,
+        0,
+        now
+      ).valid
+    ).toBe(true)
+    expect(
+      validatePromoCodeForCheckout(
+        { ...openDatePromo, startDate: new Date('2026-12-20T00:00:00.000Z') },
+        20,
+        stickers,
+        0,
+        now
+      ).valid
+    ).toBe(false)
+    expect(
+      validatePromoCodeForCheckout(
+        { ...openDatePromo, endDate: new Date('2026-12-10T00:00:00.000Z') },
+        20,
+        stickers,
+        0,
+        now
+      ).valid
+    ).toBe(false)
+  })
+
   it('treats a due scheduled promo as active even before admin opens the manager', () => {
     const promo = {
       code: 'SCHED10',
