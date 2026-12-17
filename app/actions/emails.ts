@@ -18,6 +18,11 @@ import {
 } from '@/lib/depositConfirmedEmail'
 import { buildSimpleReceiptEmailHtml, buildSimpleReceiptSubject } from '@/lib/email/simpleReceiptEmail'
 import { buildOrderReceiptPdfBase64 } from '@/lib/pdf/serverReceiptPdf'
+import { readCmsCheckoutPricingConfig } from '@/lib/server/cmsCheckoutPricingConfig'
+import {
+  productNameMapFromOrderItems,
+  resolvePromoOfferFromCodes,
+} from '@/lib/checkout/promoCheckoutDiscount'
 import { shouldSendCustomerOrderEmail } from '@/lib/orders/customerOrderEmailPolicy'
 import { sendShippingNotificationEmailForOrder } from '@/lib/server/shippingNotificationEmail'
 import {
@@ -51,9 +56,23 @@ async function clientIp(): Promise<string> {
   return 'unknown'
 }
 
-function receiptPdfAttachment(order: OrderRecord): ResendAttachmentInput | null {
+async function promoOfferForOrder(order: OrderRecord): Promise<string | null> {
+  if (!order.promoCode) return null
   try {
-    const content = buildOrderReceiptPdfBase64(order)
+    const cms = await readCmsCheckoutPricingConfig()
+    return resolvePromoOfferFromCodes(
+      order.promoCode,
+      cms.promoCodes,
+      productNameMapFromOrderItems(order.items)
+    )
+  } catch {
+    return null
+  }
+}
+
+function receiptPdfAttachment(order: OrderRecord, promoOffer?: string | null): ResendAttachmentInput | null {
+  try {
+    const content = buildOrderReceiptPdfBase64(order, promoOffer)
     if (!content) return null
     return {
       filename: `Receipt-${order.id}.pdf`,
@@ -272,8 +291,9 @@ export async function sendStripeCheckoutEmailsAction(
   }
 
   const to = order.customer.email.trim()
+  const promoOffer = await promoOfferForOrder(order)
   const subj = buildOrderConfirmationEmailSubject(order.id)
-  const html = buildOrderConfirmationEmailHtml(order)
+  const html = buildOrderConfirmationEmailHtml(order, promoOffer)
 
   const c1 = await sendEmailViaResendServer({ to, subject: subj, html })
   if (!c1.ok) {
@@ -284,7 +304,7 @@ export async function sendStripeCheckoutEmailsAction(
 
   const rHtml = buildSimpleReceiptEmailHtml(order)
   const rSub = buildSimpleReceiptSubject(order.id)
-  const pdf = receiptPdfAttachment(order)
+  const pdf = receiptPdfAttachment(order, promoOffer)
   const c2 = await sendEmailViaResendServer({
     to,
     subject: rSub,
@@ -313,12 +333,20 @@ export async function sendGuestCheckoutEmailsAction(
     return { ok: false, error: 'RATE_LIMIT' }
   }
 
-  const order = parseOrderRecordJson(orderJson)
+  const parsed = parseOrderRecordJson(orderJson)
+  if (!parsed?.id) return { ok: false, error: 'INVALID_ORDER' }
+
+  const order = await loadOrderFromSupabaseById(parsed.id)
   if (!order?.customer?.email) return { ok: false, error: 'INVALID_ORDER' }
+  const claimedEmail = String(parsed.customer?.email || '').trim().toLowerCase()
+  const ledgerEmail = String(order.customer.email || '').trim().toLowerCase()
+  if (!claimedEmail || claimedEmail !== ledgerEmail) return { ok: false, error: 'INVALID_ORDER' }
+  if (!shouldSendCustomerOrderEmail(order)) return { ok: false, error: 'SKIPPED' }
 
   const to = order.customer.email.trim()
+  const promoOffer = await promoOfferForOrder(order)
   const subj = buildOrderConfirmationEmailSubject(order.id)
-  const html = buildOrderConfirmationEmailHtml(order)
+  const html = buildOrderConfirmationEmailHtml(order, promoOffer)
 
   const c1 = await sendEmailViaResendServer({ to, subject: subj, html })
   if (!c1.ok) {
@@ -330,7 +358,7 @@ export async function sendGuestCheckoutEmailsAction(
   if (order.paymentMethod !== 'bank') {
     const rHtml = buildSimpleReceiptEmailHtml(order)
     const rSub = buildSimpleReceiptSubject(order.id)
-    const pdf = receiptPdfAttachment(order)
+    const pdf = receiptPdfAttachment(order, promoOffer)
     const c2 = await sendEmailViaResendServer({
       to,
       subject: rSub,
@@ -367,7 +395,8 @@ export async function sendCustomerReceiptEmailAction(
   }
 
   const to = order.customer.email.trim()
-  const pdf = receiptPdfAttachment(order)
+  const promoOffer = await promoOfferForOrder(order)
+  const pdf = receiptPdfAttachment(order, promoOffer)
   const r = await sendEmailViaResendServer({
     to,
     subject: buildSimpleReceiptSubject(order.id),
@@ -409,11 +438,13 @@ export async function sendAdminOrderEmailAction(input: {
 
   const to = order.customer.email.trim()
 
+  const promoOffer = await promoOfferForOrder(order)
+
   if (input.kind === 'deposit_confirmed') {
     const r = await sendEmailViaResendServer({
       to,
       subject: buildDepositConfirmedEmailSubject(order.id),
-      html: buildDepositConfirmedEmailHtml(order),
+      html: buildDepositConfirmedEmailHtml(order, promoOffer),
     })
     if (!r.ok) {
       console.error('[sendAdminOrderEmailAction] deposit_confirmed', r.logMessage)
@@ -426,7 +457,7 @@ export async function sendAdminOrderEmailAction(input: {
     const r = await sendEmailViaResendServer({
       to,
       subject: buildOrderConfirmationEmailSubject(order.id),
-      html: buildOrderConfirmationEmailHtml(order),
+      html: buildOrderConfirmationEmailHtml(order, promoOffer),
     })
     if (!r.ok) {
       console.error('[sendAdminOrderEmailAction] confirmation', r.logMessage)
@@ -436,7 +467,7 @@ export async function sendAdminOrderEmailAction(input: {
   }
 
   if (input.kind === 'receipt' || input.kind === 'both') {
-    const pdf = receiptPdfAttachment(order)
+    const pdf = receiptPdfAttachment(order, promoOffer)
     const r = await sendEmailViaResendServer({
       to,
       subject: buildSimpleReceiptSubject(order.id),

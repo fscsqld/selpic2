@@ -1,4 +1,5 @@
 import type { OrderRecord } from '@/lib/store'
+import { formatPromoDiscountCaption } from '@/lib/checkout/promoCheckoutDiscount'
 import { getOrderItemLineMoney } from '@/lib/orderItemLineTotals'
 import { getCustomizationSurchargeLabel } from '@/lib/orderCustomizationSurcharge'
 import {
@@ -53,7 +54,7 @@ function buildOrderItemsLines(order: OrderRecord): string[] {
   return lines
 }
 
-export function buildDepositConfirmedEmailPlainText(order: OrderRecord): string {
+export function buildDepositConfirmedEmailPlainText(order: OrderRecord, promoOffer?: string | null): string {
   const customerName = resolveOrderCustomerGreetingName(order.customer)
   const orderDate = new Date(order.createdAtIso).toLocaleDateString('en-AU', {
     day: 'numeric',
@@ -66,7 +67,10 @@ export function buildDepositConfirmedEmailPlainText(order: OrderRecord): string 
     `Shipping: ${formatMoney(order.shippingPrice)}`,
   ]
   if (order.discount && order.discount > 0) {
-    financialLines.push(`Discount: -${formatMoney(order.discount)}`)
+    const discountLabel = order.promoCode
+      ? formatPromoDiscountCaption(order.promoCode, promoOffer)
+      : 'Discount'
+    financialLines.push(`${discountLabel}: -${formatMoney(order.discount)}`)
   }
   if (order.paymentFee && order.paymentFee > 0) {
     financialLines.push(`Payment fee: ${formatMoney(order.paymentFee)}`)
@@ -101,7 +105,7 @@ If you have any questions, simply reply to this email or contact us at info@selp
 }
 
 /** Main HTML content only; signature & confidentiality are added by emailService. */
-export function buildDepositConfirmedEmailHtml(order: OrderRecord): string {
+export function buildDepositConfirmedEmailHtml(order: OrderRecord, promoOffer?: string | null): string {
   const customerName = escHtml(resolveOrderCustomerGreetingName(order.customer))
   const orderDate = escHtml(
     new Date(order.createdAtIso).toLocaleDateString('en-AU', {
@@ -138,7 +142,10 @@ export function buildDepositConfirmedEmailHtml(order: OrderRecord): string {
     <tr><td style="padding:4px 0;">Subtotal (GST incl.):</td><td style="padding:4px 0;text-align:right;"><strong>${formatMoney(order.subtotal)}</strong></td></tr>
     <tr><td style="padding:4px 0;">Shipping:</td><td style="padding:4px 0;text-align:right;"><strong>${formatMoney(order.shippingPrice)}</strong></td></tr>`
   if (order.discount && order.discount > 0) {
-    financialRows += `<tr><td style="padding:4px 0;">Discount:</td><td style="padding:4px 0;text-align:right;color:#15803d;">-${formatMoney(order.discount)}</td></tr>`
+    const discountLabel = escHtml(
+      order.promoCode ? formatPromoDiscountCaption(order.promoCode, promoOffer) : 'Discount'
+    )
+    financialRows += `<tr><td style="padding:4px 0;">${discountLabel}:</td><td style="padding:4px 0;text-align:right;color:#15803d;">-${formatMoney(order.discount)}</td></tr>`
   }
   if (order.paymentFee && order.paymentFee > 0) {
     financialRows += `<tr><td style="padding:4px 0;">Payment fee:</td><td style="padding:4px 0;text-align:right;"><strong>${formatMoney(order.paymentFee)}</strong></td></tr>`

@@ -66,6 +66,15 @@ describe('getOrderItemCustomizationDisplayLines audience', () => {
     expect(getOrderItemCustomizationDisplayLines(mixedSample, 'customer')[0].label).toBe('Name')
     expect(getOrderItemCustomizationDisplayLines(mixedSample, 'admin')[0].label).toBe('Print name')
   })
+
+  it('does not show Sheet bundle on a Market S mask with leaked mixed keys', () => {
+    const lines = getOrderItemCustomizationDisplayLines(mixedSample, 'customer', {
+      category: 'HotGoods',
+      isHotGoods: true,
+      subcategory: 'Single Item',
+    })
+    expect(lines.map((line) => line.label)).not.toContain('Sheet bundle')
+  })
 })
 
 describe('formatOrderItemPersonalizationPlain', () => {

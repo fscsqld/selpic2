@@ -2,12 +2,13 @@ import type { OrderRecord } from '@/lib/store'
 import { jsPDF } from 'jspdf'
 import { COMPANY_CONTACT, COMPANY_LEGAL, getCompanyBrandName } from '@/lib/companyLegal'
 import { formatOrderShippingSummaryLines } from '@/lib/shipping/formatOrderShippingSummary'
+import { formatPromoDiscountCaption } from '@/lib/checkout/promoCheckoutDiscount'
 
 /**
  * Server-only receipt PDF (Stripe / guest checkout / customer receipt email).
  * Uses jsPDF default font (Latin). Non-Latin characters in item names may be omitted or shown as gaps.
  */
-export function buildOrderReceiptPdfBase64(order: OrderRecord): string {
+export function buildOrderReceiptPdfBase64(order: OrderRecord, promoOffer?: string | null): string {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const margin = 14
   const pageWidth = 210
@@ -119,8 +120,13 @@ export function buildOrderReceiptPdfBase64(order: OrderRecord): string {
   doc.text(`Shipping: ${aud(Number(order.shippingPrice) || 0)}`, rightX, y, { align: 'right' })
   y += 6
   if (order.discount && order.discount > 0) {
-    doc.text(`Discount: -${aud(Number(order.discount))}`, rightX, y, { align: 'right' })
+    const discountLabel = order.promoCode
+      ? formatPromoDiscountCaption(order.promoCode, promoOffer)
+      : 'Discount'
+    doc.setFontSize(discountLabel.length > 42 ? 8 : 10)
+    doc.text(`${discountLabel}: -${aud(Number(order.discount))}`, rightX, y, { align: 'right' })
     y += 6
+    doc.setFontSize(10)
   }
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(12)

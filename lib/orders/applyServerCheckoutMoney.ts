@@ -3,7 +3,7 @@ import 'server-only'
 import type { OrderRecord } from '@/lib/store'
 import { getPaymentFee } from '@/lib/checkout/paymentFee'
 import {
-  computePromoDiscountAmount,
+  computePromoDiscountForCart,
   findPromoByCode,
   validatePromoCodeForCheckout,
 } from '@/lib/checkout/promoCheckoutDiscount'
@@ -25,6 +25,7 @@ function cartLinesForDiscount(draft: OrderDraft) {
   return (draft.items || []).map((item) => ({
     productId: String(item.productId || ''),
     category: item.category,
+    isHotGoods: Boolean(item.isHotGoods),
     price: (Number(item.price) || 0) * Math.max(1, Math.floor(item.quantity || 1)),
   }))
 }
@@ -39,17 +40,22 @@ export async function applyServerCheckoutMoney(args: {
   sessionEmail: string
   /** Prefer 'bank' | 'stripe' | draft.paymentMethod */
   paymentType?: string
+  /** Guests never receive VIP / manual-grade benefits. Default true keeps member checkout unchanged. */
+  applyVip?: boolean
 }): Promise<OrderDraft> {
   const draft = args.orderDraft
   const subtotal = Number(draft.subtotal) || 0
   const shipping = Number(draft.shippingPrice) || 0
   const cms = await readCmsCheckoutPricingConfig()
+  const applyVip = args.applyVip !== false
 
-  const { gradeCode, orders } = await resolveStorefrontVipGradeFromOrders({
+  const resolved = await resolveStorefrontVipGradeFromOrders({
     email: args.sessionEmail,
     phone: draft.customer?.phone,
     gradeConfigs: cms.vipGradeConfigs,
   })
+  const gradeCode = applyVip ? resolved.gradeCode : 0
+  const orders = resolved.orders
 
   const lines = cartLinesForDiscount(draft)
   const promoCodeRaw = String(draft.promoCode || '').trim()
@@ -78,16 +84,11 @@ export async function applyServerCheckoutMoney(args: {
     }
     const promo = findPromoByCode(cms.promoCodes, promoCodeRaw)
     const usage = countPromoUsageForEmail(orders, promoCodeRaw, args.sessionEmail)
-    const validated = validatePromoCodeForCheckout(
-      promo,
-      subtotal,
-      lines.map((l) => ({ productId: l.productId, category: l.category })),
-      usage
-    )
+    const validated = validatePromoCodeForCheckout(promo, subtotal, lines, usage)
     if (!validated.valid) {
       throw new Error(validated.error)
     }
-    promoDiscount = computePromoDiscountAmount(validated.promo, subtotal)
+    promoDiscount = computePromoDiscountForCart(validated.promo, subtotal, lines)
     promoAllowsStacking = validated.promo.allowVIPStacking !== false
   }
 

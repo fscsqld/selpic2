@@ -104,7 +104,7 @@ const FAQ_ITEMS: FaqItem[] = [
     categoryId: 'market-s-masks',
     q: 'How does shipping work for Market S (letter vs parcel)?',
     searchText: 'shipping letter parcel tracked untracked family bundle single item postage',
-    a: 'Eligible Single Item packs (typically 1–3 thin packs within letter size/weight limits) may offer an untracked letter or Tracked Letter at checkout. Higher-value Single Item carts often default to Tracked Letter. Family Bundle SKUs (for example multi-packs registered as Family Bundle) require Parcel Post or another parcel option. Untracked letters cannot be tracked; choose Tracked Letter or Parcel if you need tracking.',
+    a: 'Eligible Single Item packs (typically 1–3 thin packs within letter size/weight limits) may offer an untracked letter or Tracked Letter at checkout. Extra sticker items can share that Market S letter because they add little weight. One higher-value Single Item pack (for example a 1+1 Duo or 3-Pack Discovery Set) usually defaults to Tracked Letter. Two or more of those higher-value packs require Parcel Post or another parcel option. Family Bundle SKUs (for example multi-packs registered as Family Bundle) require Parcel Post from the first unit. When the cart meets the store free-shipping threshold, regular delivery is free. Untracked letters cannot be tracked; choose Tracked Letter or Parcel if you need tracking.',
   },
   {
     id: 'sticker-customise',

@@ -43,7 +43,6 @@ export default function MarketSBundleUpsell() {
   if (!offers.length && !undos.length) return null
 
   const switchToBundle = (offer: MarketSBundleUpsellOffer) => {
-    if (!isLoggedIn) return
     const bundleQtyBefore = cartQuantityForProduct(cart, offer.bundle.id)
     const undo = buildMarketSBundleSwapUndo({
       bundleProductId: offer.bundle.id,
@@ -69,7 +68,6 @@ export default function MarketSBundleUpsell() {
   }
 
   const undoSwap = (undo: MarketSBundleSwapUndo) => {
-    if (!isLoggedIn) return
     const single = products.find((p) => p.id === undo.singleProductId)
     if (!single) return
 
@@ -125,7 +123,6 @@ export default function MarketSBundleUpsell() {
                 </p>
                 <button
                   type="button"
-                  disabled={!isLoggedIn}
                   onClick={() => undoSwap(undo)}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                 >
@@ -186,7 +183,6 @@ export default function MarketSBundleUpsell() {
                     <div className="mt-2 flex flex-wrap gap-2">
                       <button
                         type="button"
-                        disabled={!isLoggedIn}
                         onClick={() => switchToBundle(offer)}
                         className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                       >
@@ -199,9 +195,6 @@ export default function MarketSBundleUpsell() {
                         View
                       </Link>
                     </div>
-                    {!isLoggedIn && (
-                      <p className="mt-2 text-xs text-slate-600">Log in to update your cart.</p>
-                    )}
                   </div>
                 </li>
               )

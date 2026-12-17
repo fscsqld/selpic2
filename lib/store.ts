@@ -11,11 +11,18 @@ import {
   buildOrderConfirmationEmailSubject,
   buildOrderConfirmationEmailHtml
 } from '@/lib/orderConfirmationEmail'
+import {
+  formatPromoCustomerOffer,
+  productNameMapFromOrderItems,
+} from '@/lib/checkout/promoCheckoutDiscount'
+import { useContentStore } from '@/lib/contentStore'
 import { orderRequiresTrackingNumber } from '@/lib/shipping/shippingSnapshot'
 import type { ShippingLabelFromOverride } from '@/lib/shipping/shippingLabelFrom'
 import type { ShippingLabelOrientation } from '@/lib/shipping/shippingLabelOrientation'
 import type { MarketSSubcategory } from '@/lib/marketSSubcategory'
 import { mergeCartFromPersist } from '@/lib/mergePersistedCart'
+import { repairCartLines, repairCartLinesAgainstCatalog } from '@/lib/cartLinePriceRepair'
+import { stripLeakedMixedLabelsCatalogFields } from '@/lib/mixedLabelsProduct'
 import { getStorefrontAvailablePurchaseQty } from '@/lib/likedProductStock'
 import { resolveOrderCustomerGreetingName } from '@/lib/formatCustomerDisplayName'
 
@@ -744,7 +751,7 @@ export const useStore = create<Store>()(
               }
             ]
 
-        set({ cart: updatedCart.map(sanitizeCartItem) })
+        set({ cart: repairCartLines(updatedCart.map(sanitizeCartItem)) })
         return true
       },
 
@@ -799,7 +806,7 @@ export const useStore = create<Store>()(
           })
           .filter((item): item is CartItem => !!item && !!item.product && item.quantity > 0)
 
-        set({ cart: updatedCart.map(sanitizeCartItem) })
+        set({ cart: repairCartLines(updatedCart.map(sanitizeCartItem)) })
         return true
       },
 
@@ -1575,7 +1582,11 @@ export const useStore = create<Store>()(
       // 이메일 본문 생성 함수 (템플릿 + 주문 데이터)
       generateEmailContent: (template: any, order: OrderRecord, companyName: string): string => {
         if (template?.type === 'order_confirmation') {
-          return buildOrderConfirmationEmailPlainText(order)
+          const promo = order.promoCode
+            ? useContentStore.getState().getPromoCodeByCode(order.promoCode)
+            : undefined
+          const offer = formatPromoCustomerOffer(promo, productNameMapFromOrderItems(order.items))
+          return buildOrderConfirmationEmailPlainText(order, offer)
         }
 
         const brandName = getCompanyBrandName(companyName)
@@ -1741,8 +1752,12 @@ export const useStore = create<Store>()(
           const brandName = getCompanyBrandName(companyName)
 
           // Order confirmation: fixed English subject + HTML body (see lib/orderConfirmationEmail.ts)
-          const emailContent = buildOrderConfirmationEmailPlainText(order)
-          const emailHtml = buildOrderConfirmationEmailHtml(order)
+          const promo = order.promoCode
+            ? useContentStore.getState().getPromoCodeByCode(order.promoCode)
+            : undefined
+          const promoOffer = formatPromoCustomerOffer(promo, productNameMapFromOrderItems(order.items))
+          const emailContent = buildOrderConfirmationEmailPlainText(order, promoOffer)
+          const emailHtml = buildOrderConfirmationEmailHtml(order, promoOffer)
           const emailSubject = buildOrderConfirmationEmailSubject(order.id)
 
           // 이메일 발송
@@ -1882,8 +1897,12 @@ export const useStore = create<Store>()(
           const { defaultTemplate } = await import('./invoiceStore').then(m => m.useInvoiceStore.getState())
           const companyName = defaultTemplate?.company?.name || COMPANY_LEGAL.companyName
 
-          const emailContent = buildOrderConfirmationEmailPlainText(order)
-          const emailHtml = buildOrderConfirmationEmailHtml(order)
+          const promo = order.promoCode
+            ? useContentStore.getState().getPromoCodeByCode(order.promoCode)
+            : undefined
+          const promoOffer = formatPromoCustomerOffer(promo, productNameMapFromOrderItems(order.items))
+          const emailContent = buildOrderConfirmationEmailPlainText(order, promoOffer)
+          const emailHtml = buildOrderConfirmationEmailHtml(order, promoOffer)
           const emailSubject = buildOrderConfirmationEmailSubject(order.id)
 
           // 이메일 발송
@@ -2964,10 +2983,16 @@ Thank you for your continued support!`,
         const data = p.state && typeof p.state === 'object' ? p.state : p
         return {
           ...currentState,
-          products: data.products && Array.isArray(data.products) ? data.products : currentState.products,
+          products:
+            data.products && Array.isArray(data.products)
+              ? data.products.map((product: Product) => stripLeakedMixedLabelsCatalogFields(product))
+              : currentState.products,
           // Never wipe an in-memory cart with an empty/stale rehydrate snapshot
           // (customize → Checkout before persist finishes).
-          cart: mergeCartFromPersist(data.cart, currentState.cart) as typeof currentState.cart,
+          cart: repairCartLinesAgainstCatalog(
+            mergeCartFromPersist(data.cart, currentState.cart) as typeof currentState.cart,
+            (data.products && Array.isArray(data.products) ? data.products : currentState.products) as Product[]
+          ),
           customizations: data.customizations ?? currentState.customizations,
           // English-only storefront: ignore persisted non-English preference
           language: 'en',

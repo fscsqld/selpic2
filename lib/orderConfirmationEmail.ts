@@ -1,4 +1,5 @@
 import type { OrderRecord } from '@/lib/store'
+import { formatPromoDiscountCaption } from '@/lib/checkout/promoCheckoutDiscount'
 import { getOrderItemLineMoney } from '@/lib/orderItemLineTotals'
 import { getCustomizationSurchargeLabel } from '@/lib/orderCustomizationSurcharge'
 import { getTransactionalEmailSiteOrigin } from '@/lib/transactionalEmailBranding'
@@ -102,7 +103,7 @@ function buildPaymentSectionHtml(order: OrderRecord): string {
 }
 
 /** Plain-text body (also used as the fallback / preheader-friendly copy). */
-export function buildOrderConfirmationEmailPlainText(order: OrderRecord): string {
+export function buildOrderConfirmationEmailPlainText(order: OrderRecord, promoOffer?: string | null): string {
   const customerName = resolveOrderCustomerGreetingName(order.customer)
   const { mix } = classifyOrderCatalogMix(order.items)
   const thankYouIntro = buildOrderConfirmationThankYouIntro(mix)
@@ -123,7 +124,10 @@ export function buildOrderConfirmationEmailPlainText(order: OrderRecord): string
     `Shipping: ${formatMoney(order.shippingPrice)}`,
   ]
   if (order.discount && order.discount > 0) {
-    financialLines.push(`Discount: -${formatMoney(order.discount)}`)
+    const discountLabel = order.promoCode
+      ? formatPromoDiscountCaption(order.promoCode, promoOffer)
+      : 'Discount'
+    financialLines.push(`${discountLabel}: -${formatMoney(order.discount)}`)
   }
   if (order.paymentFee && order.paymentFee > 0) {
     financialLines.push(`Payment fee: ${formatMoney(order.paymentFee)}`)
@@ -166,7 +170,7 @@ function escHtml(s: string): string {
 }
 
 /** Main HTML content only; signature & confidentiality are added by emailService (transactional branding). */
-export function buildOrderConfirmationEmailHtml(order: OrderRecord): string {
+export function buildOrderConfirmationEmailHtml(order: OrderRecord, promoOffer?: string | null): string {
   const { mix } = classifyOrderCatalogMix(order.items)
   const thankYouIntro = escHtml(buildOrderConfirmationThankYouIntro(mix))
   const paymentSectionHtml = buildPaymentSectionHtml(order)
@@ -210,7 +214,10 @@ export function buildOrderConfirmationEmailHtml(order: OrderRecord): string {
     <tr><td style="padding:4px 0;">Subtotal (GST incl.):</td><td style="padding:4px 0;text-align:right;"><strong>${formatMoney(order.subtotal)}</strong></td></tr>
     <tr><td style="padding:4px 0;">Shipping:</td><td style="padding:4px 0;text-align:right;"><strong>${formatMoney(order.shippingPrice)}</strong></td></tr>`
   if (order.discount && order.discount > 0) {
-    financialRows += `<tr><td style="padding:4px 0;">Discount:</td><td style="padding:4px 0;text-align:right;color:#15803d;">-${formatMoney(order.discount)}</td></tr>`
+    const discountLabel = escHtml(
+      order.promoCode ? formatPromoDiscountCaption(order.promoCode, promoOffer) : 'Discount'
+    )
+    financialRows += `<tr><td style="padding:4px 0;">${discountLabel}:</td><td style="padding:4px 0;text-align:right;color:#15803d;">-${formatMoney(order.discount)}</td></tr>`
   }
   if (order.paymentFee && order.paymentFee > 0) {
     financialRows += `<tr><td style="padding:4px 0;">Payment fee:</td><td style="padding:4px 0;text-align:right;"><strong>${formatMoney(order.paymentFee)}</strong></td></tr>`

@@ -243,12 +243,6 @@ export default function ProductDetailClient({
       router.push(customizationPath)
       return
     }
-    if (!isLoggedIn) {
-      alert(t('cart.loginRequired'))
-      router.push('/login')
-      return
-    }
-
     if (isOutOfStock) {
       alert(
         comingSoon
@@ -676,11 +670,9 @@ export default function ProductDetailClient({
               
               {!isLoggedIn && (
                 <p className="text-sm text-gray-500 text-center">
-                  {requiresCustomization ? (
-                    <>To customize this product, you need to <Link href="/login" className="text-red-600 hover:underline">login</Link>.</>
-                  ) : (
-                    <>To add to cart, you need to <Link href="/login" className="text-red-600 hover:underline">login</Link>.</>
-                  )}
+                  You can add this item to your cart and check out as a guest.{' '}
+                  <Link href="/login" className="text-red-600 hover:underline">Sign in</Link>
+                  {' '}for VIP benefits and order history.
                 </p>
               )}
               {product.category === 'Stickers' && <MarketSBaitCrossSell />}

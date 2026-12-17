@@ -29,7 +29,7 @@ export const shippingOptions: ShippingOption[] = [
     id: 'market-s-untracked-letter',
     name: 'Untracked letter (Market S singles)',
     description:
-      'For 1–3 Single Item packs (and up to 3 sticker sheets) at 20 mm / 500 g or under',
+      'For 1–3 Single Item packs at 20 mm / 500 g or under. Extra sticker items can share this letter. Two or more higher-value 1+1 / 3-pack units require Parcel Post.',
     price: AUSPOST_LARGE_LETTER_125G,
     deliveryTime: '2–8 business days',
     tracking: false,

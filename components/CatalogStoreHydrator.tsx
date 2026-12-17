@@ -4,6 +4,10 @@ import { useEffect, useRef } from 'react'
 import { usePathname } from 'next/navigation'
 import { type Product, useStore } from '@/lib/store'
 import {
+  catalogProductHasLeakedMixedLabelsFields,
+  stripLeakedMixedLabelsCatalogFields,
+} from '@/lib/mixedLabelsProduct'
+import {
   isBrowserLikelyOffline,
   waitForNetworkWake,
 } from '@/lib/siteConfigNetworkError'
@@ -25,7 +29,7 @@ function normalizeCatalogProduct(input: Partial<Product> & { updatedAt?: string 
   const catalogRowUpdatedAt =
     typeof input.updatedAt === 'string' ? input.updatedAt : new Date().toISOString()
 
-  return {
+  return stripLeakedMixedLabelsCatalogFields({
     ...(input as Product),
     id: input.id,
     name: input.name,
@@ -42,12 +46,17 @@ function normalizeCatalogProduct(input: Partial<Product> & { updatedAt?: string 
       ? (input.customizationOptions as Product['customizationOptions'])
       : undefined,
     updatedAt: catalogRowUpdatedAt,
-  }
+  })
 }
 
 function productsSignature(list: Product[]): string {
   const compact = list
-    .map((p) => `${p.id}|${p.updatedAt || ''}|${p.price}|${p.inStock ? 1 : 0}`)
+    .map(
+      (p) =>
+        `${p.id}|${p.updatedAt || ''}|${p.price}|${p.inStock ? 1 : 0}|${p.stockQuantity ?? ''}|${
+          p.mixedLabelsSheetBundles ? 1 : 0
+        }|${p.customizationMode || ''}|${p.salesMode || ''}`
+    )
     .sort()
   return compact.join('||')
 }
@@ -86,7 +95,10 @@ export default function CatalogStoreHydrator() {
         const localProducts = useStore.getState().products
         const localSig = productsSignature(localProducts)
         const remoteSig = productsSignature(remoteProducts)
-        if (localSig === remoteSig) {
+        const localHasLeak = localProducts.some((product) =>
+          catalogProductHasLeakedMixedLabelsFields(product)
+        )
+        if (localSig === remoteSig && !localHasLeak) {
           lastRemoteVersion.current = version
           return
         }

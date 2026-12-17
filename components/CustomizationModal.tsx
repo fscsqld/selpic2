@@ -5,8 +5,6 @@ import { X, Plus, Minus, Palette, Type, Image as ImageIcon, Tag } from 'lucide-r
 import { Product, CustomizationOption } from '@/lib/store'
 import { useStore } from '@/lib/store'
 import { useTranslation } from '@/lib/useTranslation'
-import { useUserAuth } from '@/lib/userAuth'
-
 interface CustomizationModalProps {
   product: Product | null
   isOpen: boolean
@@ -16,7 +14,6 @@ interface CustomizationModalProps {
 export default function CustomizationModal({ product, isOpen, onClose }: CustomizationModalProps) {
   const { addToCart, customizations, updateCustomization } = useStore()
   const { t } = useTranslation()
-  const { isLoggedIn } = useUserAuth()
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({})
   const [quantity, setQuantity] = useState(1)
   const [customText, setCustomText] = useState('')
@@ -38,17 +35,11 @@ export default function CustomizationModal({ product, isOpen, onClose }: Customi
   }
 
   const handleAddToCart = () => {
-    if (!isLoggedIn) {
-      alert(t('cart.loginRequired'))
-      onClose()
-      return
-    }
-    
     const success = addToCart({
       product,
       quantity,
       customizations: selectedOptions
-    }, isLoggedIn)
+    }, true)
     
     if (success) {
       alert(t('cart.addedToCart'))

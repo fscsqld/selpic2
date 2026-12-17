@@ -37,7 +37,6 @@ import {
 import { getEffectiveFont } from '@/lib/fontList'
 import { getMixedLabelsTemplate } from '@/lib/mixedLabelsTemplates'
 import { canMutateStorefrontCart, cartNotReadyMessage } from '@/lib/cartMutateReady'
-import { customerLoginHrefWithNext } from '@/lib/storefrontLoginNext'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 
 const DEFAULT_BG_IMAGE = '/images/STICKER1.jpg'
@@ -54,6 +53,12 @@ export default function MixedLabelsCustomizeClient() {
   const [isMounted, setIsMounted] = useState(false)
   const [name, setName] = useState('')
   const [orderQuantity, setOrderQuantity] = useState(1)
+
+  useEffect(() => {
+    const raw = Number(searchParams.get('qty'))
+    if (!Number.isFinite(raw) || raw < 1) return
+    setOrderQuantity(Math.min(99, Math.floor(raw)))
+  }, [searchParams])
   const [selectedBundleId, setSelectedBundleId] = useState('')
   const [isAddingToCart, setIsAddingToCart] = useState(false)
   const [loadingTimeout, setLoadingTimeout] = useState(false)
@@ -197,15 +202,6 @@ export default function MixedLabelsCustomizeClient() {
       const ready = canMutateStorefrontCart()
       if (!ready.ok) {
         alert(cartNotReadyMessage(ready.reason))
-        return
-      }
-      if (!isLoggedIn) {
-        alert('Please log in to add items to your cart.')
-        const returnTo =
-          typeof window !== 'undefined'
-            ? `${window.location.pathname}${window.location.search}`
-            : '/stickers/customize/mixed'
-        router.push(customerLoginHrefWithNext(returnTo))
         return
       }
       if (isDemo) {

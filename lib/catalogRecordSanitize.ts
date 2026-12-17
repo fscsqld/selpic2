@@ -1,5 +1,6 @@
 import type { CatalogProductRecord } from '@/lib/catalogProductRecord'
 import { sanitizeMixedLabelsSheetBundles } from '@/lib/mixedLabelsPricing'
+import { isMixedLabelsProduct, stripLeakedMixedLabelsCatalogFields } from '@/lib/mixedLabelsProduct'
 import { sanitizeStickerSheetBundles } from '@/lib/stickerSheetBundles'
 import { canonicalStorefrontMediaUrl } from './storefrontMediaProxy'
 import type { BundleItem, CustomizationOption, Product } from '@/lib/store'
@@ -256,16 +257,17 @@ export function sanitizeIncomingCatalogRecord(item: unknown): CatalogProductReco
   if (typeof clone.twoLineSurcharge === 'number' && Number.isFinite(clone.twoLineSurcharge)) {
     record.twoLineSurcharge = clone.twoLineSurcharge
   }
-  if (typeof clone.customizationMode === 'string' && clone.customizationMode.trim()) {
+  const mixedLabelsSku = isMixedLabelsProduct(clone)
+  if (mixedLabelsSku && typeof clone.customizationMode === 'string' && clone.customizationMode.trim()) {
     record.customizationMode = clone.customizationMode.trim().slice(0, 80)
   }
-  if (typeof clone.mixedSheetTemplateId === 'string' && clone.mixedSheetTemplateId.trim()) {
+  if (mixedLabelsSku && typeof clone.mixedSheetTemplateId === 'string' && clone.mixedSheetTemplateId.trim()) {
     record.mixedSheetTemplateId = clone.mixedSheetTemplateId.trim().slice(0, 120)
   }
-  if (typeof clone.mixedLabelsNameMaxLength === 'number' && Number.isFinite(clone.mixedLabelsNameMaxLength)) {
+  if (mixedLabelsSku && typeof clone.mixedLabelsNameMaxLength === 'number' && Number.isFinite(clone.mixedLabelsNameMaxLength)) {
     record.mixedLabelsNameMaxLength = Math.max(1, Math.min(20, Math.round(clone.mixedLabelsNameMaxLength)))
   }
-  if (typeof clone.mixedLabelsNameHint === 'string' && clone.mixedLabelsNameHint.trim()) {
+  if (mixedLabelsSku && typeof clone.mixedLabelsNameHint === 'string' && clone.mixedLabelsNameHint.trim()) {
     record.mixedLabelsNameHint = clone.mixedLabelsNameHint.trim().slice(0, 500)
   }
   if (typeof clone.limitedEditionText === 'string' && clone.limitedEditionText.trim()) {
@@ -303,7 +305,11 @@ export function sanitizeIncomingCatalogRecord(item: unknown): CatalogProductReco
   if (typeof clone.preorderNote === 'string' && clone.preorderNote.trim()) {
     record.preorderNote = clone.preorderNote.trim().slice(0, 120)
   }
-  if (Array.isArray(clone.mixedLabelsSheetBundles) && clone.mixedLabelsSheetBundles.length > 0) {
+  if (
+    mixedLabelsSku &&
+    Array.isArray(clone.mixedLabelsSheetBundles) &&
+    clone.mixedLabelsSheetBundles.length > 0
+  ) {
     record.mixedLabelsSheetBundles = sanitizeMixedLabelsSheetBundles(clone.mixedLabelsSheetBundles)
   }
   if (typeof clone.enableStickerPackOptions === 'boolean') {
@@ -315,5 +321,5 @@ export function sanitizeIncomingCatalogRecord(item: unknown): CatalogProductReco
   if (typeof clone.rating === 'number' && Number.isFinite(clone.rating)) record.rating = clone.rating
   if (typeof clone.reviews === 'number' && Number.isFinite(clone.reviews)) record.reviews = Math.max(0, clone.reviews)
 
-  return record
+  return stripLeakedMixedLabelsCatalogFields(record)
 }

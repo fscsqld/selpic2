@@ -5,6 +5,12 @@ import { getColorName } from '@/lib/colorUtils'
 import { COMPANY_LEGAL, COMPANY_CONTACT } from '@/lib/companyLegal'
 import CustomizationDisplayLines from '@/components/CustomizationDisplayLines'
 import { getOrderItemCustomizationDisplayLines } from '@/lib/mixedLabelsCartDisplay'
+import { useContentStore } from '@/lib/contentStore'
+import {
+  formatPromoCodeDiscountCaption,
+  productNameMapFromOrderItems,
+  resolvePromoOfferFromCodes,
+} from '@/lib/checkout/promoCheckoutDiscount'
 
 interface OrderReceiptProps {
   order: {
@@ -52,6 +58,18 @@ interface OrderReceiptProps {
 }
 
 export default function OrderReceipt({ order }: OrderReceiptProps) {
+  const promoCodes = useContentStore((s) => s.promoCodes)
+  const promoOffer = resolvePromoOfferFromCodes(
+    order.promoCode,
+    promoCodes,
+    productNameMapFromOrderItems(
+      order.items.map((item) => ({
+        productId: (item as { productId?: string; product?: { id?: string } }).productId
+          || (item as { product?: { id?: string } }).product?.id,
+        name: item.product?.name,
+      }))
+    )
+  )
   const T = {
     receipt: 'Order Receipt',
     orderNumber: 'Order Number',
@@ -420,7 +438,7 @@ export default function OrderReceipt({ order }: OrderReceiptProps) {
                   {order.promoDiscount !== undefined && order.promoDiscount > 0 ? (
                     <div className="flex justify-between text-green-700">
                       <span className="text-sm font-medium">
-                        Promo Code Discount{order.promoCode ? ` (${order.promoCode})` : ''}
+                        {formatPromoCodeDiscountCaption(order.promoCode || '', promoOffer)}
                       </span>
                       <span className="font-medium">-{formatCurrency(order.promoDiscount)}</span>
                     </div>

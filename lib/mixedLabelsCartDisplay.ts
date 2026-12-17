@@ -2,6 +2,7 @@ import { getColorName } from './colorUtils'
 import {
   isMixedLabelsCartCustomizations as isMixedLabelsOrderCustomizations,
 } from './mixedLabelsPricing'
+import { isMixedLabelsProduct } from './mixedLabelsProduct'
 
 export { isMixedLabelsOrderCustomizations as isMixedLabelsCartCustomizations }
 
@@ -202,11 +203,28 @@ function getGenericAdminProductionLines(
   return lines
 }
 
+type DisplayProductLike = {
+  category?: string
+  subcategory?: string
+  customizationMode?: string
+  isHotGoods?: boolean
+}
+
+function shouldRenderMixedLabelsDisplay(
+  customizations: Record<string, string>,
+  product?: DisplayProductLike | null
+): boolean {
+  if (!isMixedLabelsOrderCustomizations(customizations)) return false
+  if (!product) return true
+  return isMixedLabelsProduct(product)
+}
+
 /** Customer cart / order / email personalization lines. */
 export function getCartCustomizationDisplayEntries(
-  customizations: Record<string, string>
+  customizations: Record<string, string>,
+  product?: DisplayProductLike | null
 ): [string, string][] {
-  return getOrderItemCustomizationDisplayLines(customizations, 'customer').map((l) => [
+  return getOrderItemCustomizationDisplayLines(customizations, 'customer', product).map((l) => [
     l.label,
     l.value,
   ])
@@ -214,11 +232,12 @@ export function getCartCustomizationDisplayEntries(
 
 export function getOrderItemCustomizationDisplayLines(
   customizations: Record<string, string> | null | undefined,
-  audience: CustomizationDisplayAudience = 'customer'
+  audience: CustomizationDisplayAudience = 'customer',
+  product?: DisplayProductLike | null
 ): CustomizationDisplayLine[] {
   if (!customizations || typeof customizations !== 'object') return []
 
-  if (isMixedLabelsOrderCustomizations(customizations)) {
+  if (shouldRenderMixedLabelsDisplay(customizations, product)) {
     return audience === 'admin'
       ? getMixedLabelsAdminProductionLines(customizations)
       : getMixedLabelsCartDisplayLines(customizations)

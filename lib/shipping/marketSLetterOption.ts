@@ -11,7 +11,7 @@ export const MARKET_S_UNTRACKED_LETTER_OPTION_ID = 'market-s-untracked-letter'
 export const MARKET_S_UNTRACKED_LETTER_PRICE = 3.7
 
 export const MARKET_S_UNTRACKED_LETTER_DESCRIPTION =
-  'For 1–3 Single Item packs (and up to 3 sticker sheets in the same large letter) at 20 mm / 500 g or under. Tracking is not included. Choose Parcel Post if you need tracking.'
+  'For 1–3 Single Item packs at 20 mm / 500 g or under. Extra sticker items can share this letter. One higher-value pack (1+1 or 3-pack) can still use this letter; two or more of those packs require Parcel Post. Tracking is not included. Choose Parcel Post if you need tracking.'
 
 export const MARKET_S_UNTRACKED_LETTER_OPTION: ShippingOptionForPricing = {
   id: MARKET_S_UNTRACKED_LETTER_OPTION_ID,

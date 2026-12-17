@@ -1,7 +1,7 @@
 'use client'
 
 import { Suspense, useEffect, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import Header from '@/components/Header'
 import { useStore } from '@/lib/store'
@@ -20,13 +20,13 @@ function clearPersistedStaffHeaderForCustomerReturn() {
 }
 
 function SuccessContent() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const sessionId = searchParams.get('session_id')
   const { t } = useTranslation()
 
   const [status, setStatus] = useState<'loading' | 'done' | 'error'>('loading')
   const [message, setMessage] = useState('')
+  const [placedOrderId, setPlacedOrderId] = useState('')
 
   const clearCartAfterPaidCheckout = () => {
     const { clearCart } = useStore.getState()
@@ -44,11 +44,9 @@ function SuccessContent() {
     if (typeof window !== 'undefined' && sessionStorage.getItem(doneKey)) {
       // Safari bfcache revisit: ensure cart badge is reset even when this session was already processed.
       clearCartAfterPaidCheckout()
+      setPlacedOrderId(sessionStorage.getItem(doneKey) || '')
       setStatus('done')
-      setTimeout(() => {
-        clearPersistedStaffHeaderForCustomerReturn()
-        router.push('/')
-      }, 400)
+      clearPersistedStaffHeaderForCustomerReturn()
       return
     }
 
@@ -91,6 +89,8 @@ function SuccessContent() {
           const cartItemsForValidation = order.items.map((item) => ({
             productId: item.productId,
             category: item.category,
+            isHotGoods: Boolean((item as { isHotGoods?: boolean }).isHotGoods),
+            price: (Number(item.price) || 0) * Math.max(1, Math.floor(item.quantity || 1)),
           }))
           const promoCode = validatePromoCode(
             order.promoCode,
@@ -135,11 +135,9 @@ function SuccessContent() {
         }
 
         if (cancelled) return
+        setPlacedOrderId(order.id)
         setStatus('done')
-        setTimeout(() => {
-          clearPersistedStaffHeaderForCustomerReturn()
-          router.push('/')
-        }, 800)
+        clearPersistedStaffHeaderForCustomerReturn()
       } catch (e) {
         if (cancelled) return
         setStatus('error')
@@ -151,7 +149,7 @@ function SuccessContent() {
     return () => {
       cancelled = true
     }
-  }, [sessionId, router])
+  }, [sessionId])
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50">
@@ -167,7 +165,36 @@ function SuccessContent() {
         {status === 'done' && (
           <>
             <h1 className="text-2xl font-semibold text-slate-900 mb-2">Thank you!</h1>
-            <p className="text-slate-600">Your order was placed. Redirecting to the home page…</p>
+            <p className="text-slate-600 mb-2">Your order was placed.</p>
+            {placedOrderId ? (
+              <p className="text-slate-800 font-medium mb-6">Order number: {placedOrderId}</p>
+            ) : null}
+            <p className="text-sm text-slate-600 mb-6">
+              Save this order number. Guests can look up the order later with the order number and the email or phone used at checkout.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              {placedOrderId ? (
+                <Link
+                  href={`/orders/${encodeURIComponent(placedOrderId)}`}
+                  className="inline-flex items-center justify-center rounded-xl bg-purple-600 text-white px-6 py-3 font-medium hover:bg-purple-700"
+                >
+                  View order
+                </Link>
+              ) : (
+                <Link
+                  href="/orders"
+                  className="inline-flex items-center justify-center rounded-xl bg-purple-600 text-white px-6 py-3 font-medium hover:bg-purple-700"
+                >
+                  Look up order
+                </Link>
+              )}
+              <Link
+                href="/"
+                className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-6 py-3 font-medium text-slate-800 hover:bg-slate-50"
+              >
+                Continue shopping
+              </Link>
+            </div>
           </>
         )}
         {status === 'error' && (

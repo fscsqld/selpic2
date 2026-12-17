@@ -94,10 +94,29 @@ export function findMixedLabelsSheetBundle(
 }
 
 export function resolveMixedLabelsSheetBundle(
-  product: { mixedLabelsSheetBundles?: MixedLabelsSheetBundle[]; price?: number },
+  product: {
+    mixedLabelsSheetBundles?: MixedLabelsSheetBundle[]
+    price?: number
+    subcategory?: string
+    customizationMode?: string
+    category?: string
+    isHotGoods?: boolean
+  },
   customizations?: Record<string, string> | null
 ): MixedLabelsSheetBundle | null {
   if (!isMixedLabelsCartCustomizations(customizations)) return null
+  const category = String(product?.category || '')
+    .trim()
+    .toLowerCase()
+  if (product?.isHotGoods === true || category === 'hotgoods') return null
+  if (category && category !== 'stickers') return null
+  const subcategory = String(product?.subcategory || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ')
+  const isMixedProduct =
+    product?.customizationMode === 'fixed-mixed-sheet' || subcategory === 'mixed labels'
+  if (!isMixedProduct) return null
   const bundles = getMixedLabelsSheetBundles(product)
   const bundleId = customizations?.[MIXED_LABELS_CART_KEYS.bundleId]
   return findMixedLabelsSheetBundle(bundles, bundleId) ?? null

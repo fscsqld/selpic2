@@ -9,7 +9,6 @@ import { Type, Palette, Package, ShoppingCart, ArrowRight, X, ChevronDown, Chevr
 import Header from '@/components/Header'
 import { getStampFonts, getEffectiveFont, containsKorean, type FontConfig } from '@/lib/fontList'
 import { canMutateStorefrontCart, cartNotReadyMessage } from '@/lib/cartMutateReady'
-import { customerLoginHrefWithNext } from '@/lib/storefrontLoginNext'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 
 // Suspense wrapper for useSearchParams
@@ -296,16 +295,6 @@ function StampCustomizeContent() {
       return
     }
 
-    if (!isLoggedIn) {
-      alert('Please login to add items to cart')
-      const returnTo =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : '/stamp/customize'
-      router.push(customerLoginHrefWithNext(returnTo))
-      return
-    }
-
     if (isDemo) {
       alert('Demo accounts cannot make purchases. Please create a real account.')
       return
@@ -435,16 +424,6 @@ function StampCustomizeContent() {
     const ready = canMutateStorefrontCart()
     if (!ready.ok) {
       alert(cartNotReadyMessage(ready.reason))
-      return
-    }
-
-    if (!isLoggedIn) {
-      alert('Please login to add items to cart')
-      const returnTo =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : '/stamp/customize'
-      router.push(customerLoginHrefWithNext(returnTo))
       return
     }
 

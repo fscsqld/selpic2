@@ -270,7 +270,7 @@ export default function LoginPage() {
             </h1>
             <p className="mx-auto max-w-[320px] text-center text-sm sm:text-base text-slate-600 leading-relaxed">
               <span className="block">Sign in to your Selpic account</span>
-              <span className="block">to continue shopping.</span>
+              <span className="block">for VIP benefits and order history.</span>
             </p>
           </div>
 
@@ -427,6 +427,16 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => router.push(nextPath || '/cart')}
+              className="w-full rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+            >
+              Continue as guest
+            </button>
+          </div>
 
           <div className="mt-6 border-t border-slate-200 py-6 text-center px-2 sm:px-0">
             <p className="mx-auto max-w-[min(100%,20rem)] text-sm sm:text-[15px] leading-relaxed text-balance text-slate-500">

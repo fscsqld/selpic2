@@ -6,7 +6,6 @@ import { ShoppingCart, Eye, Star, Tag } from 'lucide-react'
 import { Product } from '@/lib/store'
 import { useStore } from '@/lib/store'
 import { useTranslation } from '@/lib/useTranslation'
-import { useUserAuth } from '@/lib/userAuth'
 import { getCustomizationPath, isCustomizationRequired } from '@/lib/productCustomization'
 import {
   productCardHasCatalogRating,
@@ -93,7 +92,6 @@ export default function ProductCard({
   const fullBleed = resolveProductCardImageLayout(imageLayout) === 'full'
   const { addToCart } = useStore()
   const { t } = useTranslation()
-  const { isLoggedIn } = useUserAuth()
   
   // ✅ category 정규화 (대소문자 구분 없이)
   const normalizedCategory = product.category?.toLowerCase() || ''
@@ -136,16 +134,11 @@ export default function ProductCard({
     if (isOutOfStock) {
       return
     }
-    if (!isLoggedIn) {
-      alert(t('cart.loginRequired'))
-      return
-    }
-    
     const success = addToCart({
       product,
       quantity: 1,
       customizations: {}
-    }, isLoggedIn)
+    }, true)
     
     if (success) {
       alert(t('cart.addedToCart'))

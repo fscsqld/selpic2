@@ -17,6 +17,8 @@ export type ProductShippingLike = {
   shippingWeightGrams?: number
   /** Packed thickness per sellable unit (mm). Defaults to 5 mm for Market S singles. */
   shippingThicknessMm?: number
+  /** GST-inclusive unit price. High-value Single Item packs use this for letter vs parcel. */
+  price?: number
 }
 
 export type ShippingOptionEligibilityLike = {
@@ -35,6 +37,8 @@ export type CartShippingRequirement = {
   allowUntrackedMaskLetter: boolean
   totalWeightGrams: number
   maskSingleQuantity: number
+  /** Single Item packs with unit price ≥ $20 (1+1, 3-pack). Qty 2+ requires a parcel. */
+  highValueMaskSingleQuantity: number
   /** Sticker sheet count (Stickers category qty) — mixed letter cap. */
   stickerSheetQuantity: number
   packedThicknessMm: number
@@ -44,9 +48,12 @@ const LETTER_MAX_GRAMS = 500
 const MASK_LETTER_MAX_QTY = 3
 const MASK_LETTER_MAX_PACK_MM = 20
 const DEFAULT_MASK_THICKNESS_MM = 5
-/** Mixed Market S + stickers: max sticker sheets in one large letter. */
+/**
+ * Legacy mixed-letter sticker cap. Mixed carts now follow the Market S letter/parcel
+ * rule; stickers add weight and thickness only. Kept for older imports/tests.
+ */
 export const MIXED_LETTER_MAX_STICKER_SHEETS = 3
-/** Conservative pack height per name-label sheet when mixed with masks. */
+/** Conservative pack height per name-label cart unit when mixed with masks. */
 const DEFAULT_STICKER_SHEET_THICKNESS_MM = 1
 
 /**
@@ -94,10 +101,19 @@ export function resolveMaskPackThicknessMm(product: ProductShippingLike): number
 export const TRACKED_LETTER_OPTION_ID = 'tracked-letter'
 
 /**
- * When Market S letter-eligible cart merchandise reaches this (e.g. 1+1 Single Item
+ * When a Market S letter-eligible line unit price reaches this (e.g. 1+1 Single Item
  * not saved as Family Bundle), checkout prefers Tracked Letter (~$8.10) over untracked.
+ * Cheap singles stay on untracked letter even if qty 3 pushes the cart total over $20.
  */
 export const MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD = 20
+/** One high-value Single Item pack may ship as a letter; 2+ of those packs require a parcel. */
+export const HIGH_VALUE_MASK_LETTER_MAX_QTY = 1
+
+export function isHighValueMarketSMaskSingle(product: ProductShippingLike): boolean {
+  if (!isMarketSMaskSingle(product)) return false
+  const unit = Number(product.price)
+  return Number.isFinite(unit) && unit >= MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD
+}
 
 function isCmsLetterOption(option: ShippingOptionEligibilityLike): boolean {
   if (option.id === MARKET_S_UNTRACKED_LETTER_OPTION_ID) return true
@@ -112,29 +128,37 @@ export function isTrackedLetterShippingOption(option: ShippingOptionEligibilityL
 }
 
 /**
- * True when cart value suggests the owner wants tracking on letter packs
- * (1+1 / higher Single Item SKUs not registered as Family Bundle).
+ * True when a letter-eligible Market S line is a higher-value Single Item (1+1 / ≥ $20 unit).
+ * Sticker unit prices are ignored so a cheap mask plus a high-price sticker pack stays untracked.
+ * Cart merchandise total is ignored so 3 × $7.50 singles stay on untracked letter.
  */
 export function cartPrefersTrackedLetterOverUntracked(
-  lines: Array<{ product?: { price?: number }; quantity?: number }>,
-  itemsSubtotal?: number
+  lines: Array<{
+    product?: ProductShippingLike & { price?: number }
+    quantity?: number
+  }>,
+  _itemsSubtotal?: number
 ): boolean {
-  const sub = Number(itemsSubtotal)
-  if (Number.isFinite(sub) && sub >= MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD) return true
   return (lines || []).some((line) => {
-    const unit = Number(line?.product?.price)
+    const product = line?.product
+    if (!product || !isMarketSCatalogProduct(product)) return false
+    const unit = Number(product.price)
     return Number.isFinite(unit) && unit >= MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD
   })
 }
 
 /**
- * Dual-rate for Market S mask singles (+ optional small sticker add-on):
- * 1–3 Single Item units, ≤3 sticker sheets, packed ≤20 mm / ≤500 g → untracked letter.
- * Qty 4+, Family Bundle, other parcel SKUs, stamps/non-sticker letter, or over caps → parcel.
+ * Dual-rate for Market S mask singles. Mixed sticker add-ons keep the same Market S
+ * letter/parcel class; stickers only add packed weight and thickness.
+ * 1–3 Single Item units, packed ≤20 mm / ≤500 g → untracked letter.
+ * One high-value Single Item pack (unit ≥ $20, e.g. 1+1 / 3-pack) may stay on letter.
+ * Qty 2+ of those high-value packs, qty 4+ singles, Family Bundle, other parcel SKUs,
+ * stamps/non-sticker letter, or over caps → parcel.
  */
 export function getCartShippingRequirement(lines: ShippingCartLine[]): CartShippingRequirement {
   let totalWeightGrams = 0
   let maskSingleQuantity = 0
+  let highValueMaskSingleQuantity = 0
   let stickerSheetQuantity = 0
   let packedThicknessMm = 0
   let hasFamilyBundle = false
@@ -155,6 +179,9 @@ export function getCartShippingRequirement(lines: ShippingCartLine[]): CartShipp
       hasMaskSingle = true
       maskSingleQuantity += quantity
       packedThicknessMm += resolveMaskPackThicknessMm(product) * quantity
+      if (isHighValueMarketSMaskSingle(product)) {
+        highValueMaskSingleQuantity += quantity
+      }
       continue
     }
     if (isStickersShippingProduct(product)) {
@@ -174,9 +201,9 @@ export function getCartShippingRequirement(lines: ShippingCartLine[]): CartShipp
     !hasFamilyBundle &&
     !hasOtherParcel &&
     !hasNonStickerLetterProduct &&
-    stickerSheetQuantity <= MIXED_LETTER_MAX_STICKER_SHEETS &&
     maskSingleQuantity >= 1 &&
     maskSingleQuantity <= MASK_LETTER_MAX_QTY &&
+    highValueMaskSingleQuantity <= HIGH_VALUE_MASK_LETTER_MAX_QTY &&
     packedThicknessMm <= MASK_LETTER_MAX_PACK_MM &&
     totalWeightGrams <= LETTER_MAX_GRAMS
 
@@ -193,6 +220,7 @@ export function getCartShippingRequirement(lines: ShippingCartLine[]): CartShipp
     allowUntrackedMaskLetter,
     totalWeightGrams,
     maskSingleQuantity,
+    highValueMaskSingleQuantity,
     stickerSheetQuantity,
     packedThicknessMm,
   }
@@ -229,6 +257,65 @@ export function isShippingOptionCompatible(
 /** Preferred option id for Market S letter-eligible carts (default on cart/checkout). */
 export function preferredMarketSLetterOptionId(preferTracked: boolean): string {
   return preferTracked ? TRACKED_LETTER_OPTION_ID : MARKET_S_UNTRACKED_LETTER_OPTION_ID
+}
+
+export const PARCEL_POST_OPTION_ID = 'parcel-post'
+export const STANDARD_LETTER_OPTION_ID = 'standard-letter'
+
+export function cartQualifiesForFreeTrackedDefault(input: {
+  merchandiseSubtotal: number
+  freeShippingEnabled: boolean
+  freeShippingThreshold: number
+  vipFreeShipping?: boolean
+}): boolean {
+  if (input.vipFreeShipping) return true
+  const threshold = Number(input.freeShippingThreshold)
+  const subtotal = Number(input.merchandiseSubtotal) || 0
+  return (
+    Boolean(input.freeShippingEnabled) &&
+    Number.isFinite(threshold) &&
+    subtotal >= threshold
+  )
+}
+
+/**
+ * Default cart/checkout shipping option.
+ * Paid carts keep the CMS cheapest compatible default.
+ * Free-shipping / VIP free-shipping carts default to the included tracked service
+ * (Tracked Letter, or Parcel Post when the cart requires a parcel).
+ */
+export function preferredDefaultShippingOptionId(input: {
+  requirement: CartShippingRequirement
+  preferTrackedLetter: boolean
+  freeTrackedDefault: boolean
+  configuredDefaultId?: string | null
+  availableOptionIds: Array<string | undefined | null>
+}): string {
+  const available = input.availableOptionIds
+    .map((id) => String(id || '').trim())
+    .filter(Boolean)
+  const has = (id: string) => available.includes(id)
+  const firstAvailable = (...ids: string[]) => ids.find((id) => has(id)) || available[0] || ''
+
+  if (input.requirement.requiresParcel && !input.requirement.allowUntrackedMaskLetter) {
+    return firstAvailable(PARCEL_POST_OPTION_ID, TRACKED_LETTER_OPTION_ID)
+  }
+
+  if (input.freeTrackedDefault) {
+    return firstAvailable(TRACKED_LETTER_OPTION_ID, PARCEL_POST_OPTION_ID)
+  }
+
+  if (input.requirement.allowUntrackedMaskLetter) {
+    return firstAvailable(
+      preferredMarketSLetterOptionId(input.preferTrackedLetter),
+      MARKET_S_UNTRACKED_LETTER_OPTION_ID,
+      TRACKED_LETTER_OPTION_ID
+    )
+  }
+
+  const configured = String(input.configuredDefaultId || '').trim()
+  if (configured && has(configured)) return configured
+  return firstAvailable(STANDARD_LETTER_OPTION_ID, PARCEL_POST_OPTION_ID)
 }
 
 export type MergeShippingOptionsParams = {

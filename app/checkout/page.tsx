@@ -25,18 +25,30 @@ import AustralianAddressForm, { AddressData } from '@/components/AustralianAddre
 import { getStorefrontLinePriceBreakdown, getStorefrontLineUnitPrice } from '@/lib/storefrontLinePrice'
 import { isValidAuPhone } from '@/lib/phone'
 import { getPaymentFee } from '@/lib/checkout/paymentFee'
+import {
+  computePromoDiscountForCart,
+  formatPromoCustomerOffer,
+  formatPromoDiscountCaption,
+  formatPromoCodeDiscountCaption,
+} from '@/lib/checkout/promoCheckoutDiscount'
 import { buildOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
-import { computeChargedShippingPrice } from '@/lib/shipping/computeChargedShippingPrice'
+import {
+  chargedShippingContextForCart,
+  computeChargedShippingPrice,
+  isExpressPostShippingOption,
+} from '@/lib/shipping/computeChargedShippingPrice'
 import {
   getCartShippingRequirement,
-  isShippingOptionCompatible,
   mergeShippingOptionsForCart,
   cartPrefersTrackedLetterOverUntracked,
-  preferredMarketSLetterOptionId,
+  cartQualifiesForFreeTrackedDefault,
+  preferredDefaultShippingOptionId,
 } from '@/lib/shipping/productShippingEligibility'
 import type { OrderRecord } from '@/lib/store'
 import { cartContainsMarketSGoods, MARKET_S_HYGIENE_CHECKOUT } from '@/lib/marketSHygieneCopy'
+import FreeShippingProximityNudge from '@/components/FreeShippingProximityNudge'
 import { getStorefrontAvailablePurchaseQty } from '@/lib/likedProductStock'
+import { repairCartLinesAgainstCatalog } from '@/lib/cartLinePriceRepair'
 import {
   buildOrderItemPreorderSnapshot,
   isMarketSPreorderClosed,
@@ -49,7 +61,9 @@ import {
 export default function CheckoutPage() {
   const router = useRouter()
   const { cart, products, orders, clearCart, mergeOrdersFromServer, _hasHydrated: storeHydrated } = useStore()
-  const { isLoggedIn, user: currentUser, updateUser } = useUserAuth()
+  const promoProductNames = Object.fromEntries(products.map((p) => [String(p.id), p.name]))
+  const { isLoggedIn, isDemo, user: currentUser, updateUser } = useUserAuth()
+  const vipMember = Boolean(isLoggedIn && currentUser && !isDemo)
   useCustomerOrdersLedgerSync()
   const { 
     getActiveShippingOptions, 
@@ -170,16 +184,43 @@ export default function CheckoutPage() {
       cancelled = true
     }
   }, [_hasHydrated, isLoggedIn, currentUser?.id, orders, updateUser])
+
+  useEffect(() => {
+    if (!storeHydrated) return
+    const repaired = repairCartLinesAgainstCatalog(cart, products)
+    const changed =
+      repaired.length !== cart.length ||
+      repaired.some((item, index) => {
+        const prev = cart[index]
+        return (
+          !prev ||
+          prev.quantity !== item.quantity ||
+          prev.product?.id !== item.product?.id ||
+          prev.product?.price !== item.product?.price ||
+          prev.product?.subcategory !== item.product?.subcategory ||
+          prev.product?.customizationMode !== item.product?.customizationMode ||
+          Boolean((prev.product as { mixedLabelsSheetBundles?: unknown })?.mixedLabelsSheetBundles) !==
+            Boolean((item.product as { mixedLabelsSheetBundles?: unknown })?.mixedLabelsSheetBundles) ||
+          JSON.stringify(prev.customizations || {}) !== JSON.stringify(item.customizations || {})
+        )
+      })
+    if (changed) useStore.setState({ cart: repaired })
+  }, [cart, products, storeHydrated])
   
   // Restrict letter services when merchandise or total packed weight requires a parcel.
   // Canonical store products take precedence over cart snapshots.
   const allShippingOptions = getActiveShippingOptions()
-  const shippingRequirement = getCartShippingRequirement(
-    cart.map((item) => ({
-      product: products.find((product) => product.id === item.product.id) || item.product,
+  const shippingLines = cart.map((item) => {
+    const product = products.find((row) => row.id === item.product.id) || item.product
+    return {
+      product: {
+        ...product,
+        price: getStorefrontLineUnitPrice(product, item.customizations),
+      },
       quantity: item.quantity,
-    }))
-  )
+    }
+  })
+  const shippingRequirement = getCartShippingRequirement(shippingLines)
   const cartHasMarketS = cartContainsMarketSGoods(
     cart.map((item) => products.find((product) => product.id === item.product.id) || item.product)
   )
@@ -196,26 +237,40 @@ export default function CheckoutPage() {
     }
   ) as ShippingOption[]
   const configuredDefaultShippingOption = getDefaultShippingOption()
+  const merchandiseSubtotalForShip = cart.reduce((sum, item) => {
+    if (!item?.product) return sum
+    const quantity =
+      typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity > 0
+        ? item.quantity
+        : 0
+    const product = products.find((row) => row.id === item.product.id) || item.product
+    return sum + getStorefrontLineUnitPrice(product, item.customizations) * quantity
+  }, 0)
   const preferTrackedLetter =
     shippingRequirement.allowUntrackedMaskLetter &&
-    cartPrefersTrackedLetterOverUntracked(
-      cart.map((item) => ({
-        product: { price: getStorefrontLineUnitPrice(item) },
-        quantity: item.quantity,
-      })),
-      cart.reduce((sum, item) => sum + getStorefrontLineUnitPrice(item) * item.quantity, 0)
+    cartPrefersTrackedLetterOverUntracked(shippingLines, merchandiseSubtotalForShip)
+  let vipFreeShippingForDefault = false
+  if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
+    vipFreeShippingForDefault = Boolean(
+      getVIPGradeBenefitForCheckout(currentUser.currentGrade, merchandiseSubtotalForShip)?.freeShipping
     )
+  }
+  const freeTrackedDefault = cartQualifiesForFreeTrackedDefault({
+    merchandiseSubtotal: merchandiseSubtotalForShip,
+    freeShippingEnabled: Boolean(freeShippingSettings.enabled),
+    freeShippingThreshold: Number(freeShippingSettings.threshold),
+    vipFreeShipping: vipFreeShippingForDefault,
+  })
+  const defaultShippingOptionId = preferredDefaultShippingOptionId({
+    requirement: shippingRequirement,
+    preferTrackedLetter,
+    freeTrackedDefault,
+    configuredDefaultId: configuredDefaultShippingOption?.id,
+    availableOptionIds: shippingOptions.map((option) => option.id),
+  })
   const defaultShippingOption =
-    shippingRequirement.allowUntrackedMaskLetter
-      ? shippingOptions.find(
-          (option) => option.id === preferredMarketSLetterOptionId(preferTrackedLetter)
-        ) ||
-        shippingOptions.find((option) => option.id === 'market-s-untracked-letter') ||
-        shippingOptions[0]
-      : configuredDefaultShippingOption &&
-          isShippingOptionCompatible(configuredDefaultShippingOption, shippingRequirement)
-        ? configuredDefaultShippingOption
-        : shippingOptions.find((option) => option.id === 'parcel-post') || shippingOptions[0]
+    shippingOptions.find((option) => option.id === defaultShippingOptionId) ||
+    shippingOptions[0]
   
   // CRITICAL: Check cart length first before any other hooks to prevent hooks mismatch
   const hasCartItems = cart.length > 0
@@ -257,15 +312,18 @@ export default function CheckoutPage() {
     }
   }, [defaultPaymentOption, paymentMethod, paymentOptions])
   const [selectedShipping, setSelectedShipping] = useState<ShippingOption | null>(null)
+  const [shippingChoiceLocked, setShippingChoiceLocked] = useState(false)
   
-  // Initialize selection and replace an option that becomes incompatible after cart changes.
+  // Keep the unpaid/free-shipping default in sync until the customer picks an option.
   useEffect(() => {
+    if (!defaultShippingOption) return
     const selectionIsAvailable =
       selectedShipping && shippingOptions.some((option) => option.id === selectedShipping.id)
-    if (!selectionIsAvailable && defaultShippingOption) {
+    if (shippingChoiceLocked && selectionIsAvailable) return
+    if (!selectedShipping || selectedShipping.id !== defaultShippingOption.id) {
       setSelectedShipping(defaultShippingOption)
     }
-  }, [defaultShippingOption, selectedShipping, shippingOptions])
+  }, [defaultShippingOption, selectedShipping, shippingOptions, shippingChoiceLocked])
   const [showShippingOptions, setShowShippingOptions] = useState(false)
   const [marketSHygieneAck, setMarketSHygieneAck] = useState(false)
   const [preorderAck, setPreorderAck] = useState(false)
@@ -315,7 +373,8 @@ export default function CheckoutPage() {
       const quantity = typeof item.quantity === 'number' && !isNaN(item.quantity) && item.quantity > 0
         ? item.quantity 
         : 0
-      const unitPrice = getStorefrontLineUnitPrice(item.product, item.customizations)
+      const product = products.find((row) => row.id === item.product.id) || item.product
+      const unitPrice = getStorefrontLineUnitPrice(product, item.customizations)
       return total + unitPrice * quantity
     }, 0)
     
@@ -352,7 +411,8 @@ export default function CheckoutPage() {
         ? item.quantity
         : parseFloat((item.quantity as any) ?? '0')
       const safeQty = !isNaN(quantityNum) && isFinite(quantityNum) && quantityNum > 0 ? quantityNum : 0
-      const unitPrice = getStorefrontLineUnitPrice(item.product, item.customizations)
+      const live = products.find((row) => row.id === item.product.id) || item.product
+      const unitPrice = getStorefrontLineUnitPrice(live, item.customizations)
       const lineTotal = unitPrice * safeQty
       const categoryRaw =
         (item.product as any)?.category ||
@@ -373,7 +433,7 @@ export default function CheckoutPage() {
     const subtotal = calculateSubtotal()
 
     let vipFreeShipping = false
-    if (currentUser && currentUser.currentGrade !== undefined) {
+    if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
       const gradeCode = currentUser.currentGrade
       const cartItemsForDiscount = buildCartItemsForDiscount()
       const vipBenefit = getVIPGradeBenefitForCheckout(gradeCode, subtotal, cartItemsForDiscount)
@@ -385,7 +445,8 @@ export default function CheckoutPage() {
       option,
       subtotal,
       freeShippingSettings,
-      vipFreeShipping
+      vipFreeShipping,
+      chargedShippingContextForCart(shippingRequirement.requiresParcel, allShippingOptions)
     )
   }
 
@@ -414,7 +475,7 @@ export default function CheckoutPage() {
       isLoggedIn,
       hasGrade: currentUser?.currentGrade !== undefined
     })
-    if (currentUser && currentUser.currentGrade !== undefined) {
+    if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
       const gradeCode = currentUser.currentGrade
       
       // 디버깅: vipGradeBenefits 상태 확인
@@ -506,7 +567,7 @@ export default function CheckoutPage() {
     let totalDiscount = 0
     if (vipDiscount > 0 && promoDiscount > 0) {
       // VIP 혜택과 프로모션 코드의 중복 허용 여부 확인
-      const vipBenefit = currentUser && currentUser.currentGrade !== undefined
+      const vipBenefit = vipMember && currentUser && currentUser.currentGrade !== undefined
         ? getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, buildCartItemsForDiscount())
         : null
       
@@ -558,10 +619,19 @@ export default function CheckoutPage() {
     }
 
     const subtotal = calculateSubtotal()
-    const cartItems = cart && cart.length > 0 ? cart.map(item => ({
-      productId: item.product.id,
-      category: (item.product as any).category
-    })) : []
+    const cartItems = cart && cart.length > 0 ? cart.map(item => {
+      const source = products.find((product) => product.id === item.product.id) || item.product
+      const quantity = typeof item.quantity === 'number' && !isNaN(item.quantity) && item.quantity > 0
+        ? item.quantity
+        : 0
+      const unitPrice = getStorefrontLineUnitPrice(source, item.customizations)
+      return {
+        productId: source.id,
+        category: (source as { category?: string }).category,
+        isHotGoods: Boolean((source as { isHotGoods?: boolean }).isHotGoods),
+        price: Number((unitPrice * quantity).toFixed(2)),
+      }
+    }) : []
     // 코드 정규화: 공백 제거 및 대문자 변환
     const normalizedCode = promoCodeInput.trim().toUpperCase()
     
@@ -576,10 +646,10 @@ export default function CheckoutPage() {
       normalizedCode,
       subtotal,
       cartItems,
-      currentUser?.id,
+      vipMember ? currentUser?.id : undefined,
       orders,
-      currentUser?.email,
-      currentUser?.phone
+      (vipMember ? currentUser?.email : formData.email) || formData.email,
+      (vipMember ? currentUser?.phone : formData.phone) || formData.phone
     )
     
     console.log('✅ Validation result:', validation)
@@ -596,21 +666,7 @@ export default function CheckoutPage() {
     }
 
     const promoCode = validation.promoCode
-    let discount = 0
-
-    // 할인 계산
-    if (promoCode.discountType === 'percentage') {
-      discount = (subtotal * promoCode.discountValue) / 100
-      if (promoCode.maxDiscountAmount) {
-        discount = Math.min(discount, promoCode.maxDiscountAmount)
-      }
-    } else {
-      discount = promoCode.discountValue
-    }
-
-    // 할인 금액이 subtotal을 초과하지 않도록
-    discount = Math.min(discount, subtotal)
-    discount = Number(discount.toFixed(2))
+    const discount = computePromoDiscountForCart(promoCode, subtotal, cartItems)
 
     console.log('💰 Discount calculated:', {
       discount,
@@ -649,10 +705,12 @@ export default function CheckoutPage() {
       }
       if (!authReady || !storeHydrated) return
 
-      if (!isLoggedIn) {
-        setCheckoutNotice({ type: 'info', message: 'Please sign in to continue to checkout.' })
-        router.push('/login?next=%2Fcheckout')
-      } else if (!skipEmptyCartRedirect && cart.length === 0) {
+      if (isDemo) {
+        setCheckoutNotice({ type: 'info', message: 'Demo accounts cannot make purchases. Please create a real account.' })
+        router.push('/login')
+        return
+      }
+      if (!skipEmptyCartRedirect && cart.length === 0) {
         router.push('/cart')
       }
     }
@@ -663,7 +721,7 @@ export default function CheckoutPage() {
       cancelled = true
       unsub?.()
     }
-  }, [cart, router, isLoggedIn, skipEmptyCartRedirect, storeHydrated])
+  }, [cart, router, skipEmptyCartRedirect, storeHydrated, isDemo])
 
   // VIP Grade Benefits/Criteria 변경 감지 및 실시간 반영
   useEffect(() => {
@@ -843,7 +901,7 @@ export default function CheckoutPage() {
     let vipDiscount = 0
     let vipGradeCode: number | undefined = undefined
     let vipGradeName: string | undefined = undefined
-    if (currentUser && currentUser.currentGrade !== undefined) {
+    if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
       vipGradeCode = currentUser.currentGrade
       const cartItemsForDiscount = buildCartItemsForDiscount()
       const vipBenefit = getVIPGradeBenefitForCheckout(vipGradeCode, subtotalNow, cartItemsForDiscount)
@@ -941,6 +999,10 @@ export default function CheckoutPage() {
     setCheckoutNotice(null)
 
     try {
+      if (isDemo) {
+        throw new Error('Demo accounts cannot make purchases. Please create a real account.')
+      }
+
       if (cart.length === 0) {
         throw new Error(t('checkout.cartEmpty') || 'Your cart is empty. Please add items before checkout.')
       }
@@ -1066,7 +1128,7 @@ export default function CheckoutPage() {
           type: 'success',
           message: 'Order placed. Please complete your bank transfer using the account details above.',
         })
-        router.push('/orders?placed=1')
+        router.push(`/orders/${encodeURIComponent(String(data.order.id))}`)
         return
       }
 
@@ -1124,6 +1186,15 @@ export default function CheckoutPage() {
           <div className="text-center">
             <h1 className="text-4xl lg:text-5xl font-light text-slate-900 tracking-wide mb-4">{t('checkout.title')}</h1>
             <div className="w-24 h-1 bg-gradient-to-r from-purple-600 to-pink-600 mx-auto rounded-full"></div>
+            {!isLoggedIn && (
+              <p className="mt-4 text-sm text-slate-600">
+                Checking out as a guest. VIP discounts and free shipping apply after you{' '}
+                <Link href="/login?next=%2Fcheckout" className="font-medium text-purple-700 hover:underline">
+                  sign in
+                </Link>
+                .
+              </p>
+            )}
           </div>
         </div>
 
@@ -1252,6 +1323,27 @@ export default function CheckoutPage() {
               </div>
             </div>
 
+            <FreeShippingProximityNudge
+              cart={cart}
+              catalog={products}
+              merchandiseSubtotal={calculateSubtotal()}
+              vipFreeShipping={Boolean(
+                vipMember &&
+                  currentUser &&
+                  currentUser.currentGrade !== undefined &&
+                  getVIPGradeBenefitForCheckout(
+                    currentUser.currentGrade,
+                    calculateSubtotal(),
+                    buildCartItemsForDiscount()
+                  )?.freeShipping
+              )}
+              currentChargedShipping={getShippingPrice(selectedShipping)}
+              shippingOptions={allShippingOptions}
+              configuredDefaultId={configuredDefaultShippingOption?.id}
+              keepSelectedOptionId={selectedShipping?.id}
+              compact
+            />
+
             {/* 배송 옵션 */}
             <div className="bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg border border-white/50 p-8 hover:shadow-xl transition-all duration-300">
               <div className="flex items-center justify-between mb-6">
@@ -1275,7 +1367,11 @@ export default function CheckoutPage() {
               <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/80 p-4 text-sm text-blue-950">
                 <p className="font-semibold">Choose the delivery service that suits you.</p>
                 <ul className="mt-2 space-y-1 text-xs leading-relaxed text-blue-900">
-                  <li>• Standard Letter is our lowest-cost option and does not include tracking.</li>
+                  <li>
+                    {freeTrackedDefault
+                      ? 'Free shipping includes regular tracked delivery. Tracked Letter or Parcel Post is selected by default.'
+                      : 'Standard Letter is our lowest-cost option and does not include tracking.'}
+                  </li>
                   <li>• Choose an option marked “Tracking: Included” if you need delivery tracking.</li>
                   <li>• Insurance is included only when the selected option says “Insurance: Included”.</li>
                   <li>• Eligible VIP free-shipping benefits are applied automatically to the price shown.</li>
@@ -1285,15 +1381,16 @@ export default function CheckoutPage() {
               {shippingRequirement.allowUntrackedMaskLetter && (
                 <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
                   <p className="font-semibold">
-                    {preferTrackedLetter
+                    {preferTrackedLetter || freeTrackedDefault
                       ? 'Tracked letter recommended for this cart'
                       : 'Letter options available for this cart'}
                   </p>
                   <p className="mt-1 text-xs leading-relaxed">
-                    1–3 Market S Single Item packs (and up to 3 sticker sheets) at 20 mm / 500 g or
-                    under can ship as a letter. Untracked letter is the lowest cost;{' '}
+                    1–3 Market S Single Item packs at 20 mm / 500 g or under can ship as a letter.
+                    Extra sticker items can share that letter. Untracked letter is the lowest cost;{' '}
                     <strong>Tracked Letter</strong> (~$8.10 AusPost) includes tracking — preferred
-                    for higher-value packs (e.g. 1+1) when not registered as Family Bundle. Parcel
+                    for one higher-value pack (e.g. 1+1 or 3-pack) when not registered as Family
+                    Bundle. Two or more of those higher-value packs require Parcel Post. Parcel
                     Post remains available if you prefer a parcel.
                   </p>
                 </div>
@@ -1304,7 +1401,7 @@ export default function CheckoutPage() {
                   <p className="font-semibold">Parcel service required for this cart</p>
                   <p className="mt-1 text-xs leading-relaxed">
                     Letter options are hidden because this order contains parcel-class goods, a
-                    Family Bundle, too many sticker sheets with Market S, or exceeds the 500 g /
+                    Family Bundle, 2+ higher-value Single Item packs, or exceeds the 500 g /
                     20 mm letter limit. Estimated packed weight:{' '}
                     {shippingRequirement.totalWeightGrams} g.
                   </p>
@@ -1343,6 +1440,7 @@ export default function CheckoutPage() {
                       type="button"
                       onClick={() => {
                         setSelectedShipping(option)
+                        setShippingChoiceLocked(true)
                         setShowShippingOptions(false)
                       }}
                       className={`w-full text-left border rounded-xl p-4 transition-all duration-200 ${
@@ -1360,6 +1458,14 @@ export default function CheckoutPage() {
                           <p className="text-xs text-gray-500 leading-snug">
                             {option.description || option.deliveryTime}
                           </p>
+                          {isExpressPostShippingOption(option) &&
+                            getShippingPrice(option) > 0 &&
+                            getShippingPrice(option) < Number(option.price) && (
+                              <p className="text-xs text-amber-800 leading-snug">
+                                Express Post is an upgrade. Free shipping covers regular tracked
+                                delivery; you pay the Express difference.
+                              </p>
+                            )}
                           {!isClickAndCollect && option.deliveryTime && (
                             <div className="flex flex-wrap gap-3 text-[11px] text-gray-500">
                               <span>
@@ -1623,7 +1729,7 @@ export default function CheckoutPage() {
               </div>
               
               {/* VIP 등급 정보 표시 */}
-              {currentUser && currentUser.currentGrade !== undefined && (() => {
+              {vipMember && currentUser && currentUser.currentGrade !== undefined && (() => {
                 const gradeCode = currentUser.currentGrade
                 const gradeInfo = getGradeInfo(gradeCode)
                 const gradeName = gradeInfo?.nameEn || ['Basic', 'Silver', 'Gold', 'Black', 'VVIP'][gradeCode] || `Grade ${gradeCode}`
@@ -1705,7 +1811,7 @@ export default function CheckoutPage() {
 
                  {/* VIP 등급 할인 표시 */}
                  {(() => {
-                   if (!currentUser || currentUser.currentGrade === undefined) return null
+                   if (!vipMember || !currentUser || currentUser.currentGrade === undefined) return null
                    const gradeCode = currentUser.currentGrade
                    const subtotal = calculateSubtotal()
                    const cartItemsForDiscount = buildCartItemsForDiscount()
@@ -1769,11 +1875,19 @@ export default function CheckoutPage() {
 
                  {/* Discount Display - Promo Code 할인 */}
                  {appliedPromoCode && (
-                   <div className="flex justify-between text-green-600 border-t pt-3">
-                     <span className="font-medium">
-                       Discount ({appliedPromoCode.code})
-                     </span>
-                     <span className="font-medium">-${appliedPromoCode.discount.toFixed(2)}</span>
+                   <div className="border-t pt-3 space-y-1">
+                     <div className="flex justify-between text-green-600">
+                       <span className="font-medium">
+                         {formatPromoDiscountCaption(
+                           appliedPromoCode.code,
+                           formatPromoCustomerOffer(
+                             getPromoCodeByCode(appliedPromoCode.code),
+                             promoProductNames
+                           )
+                         )}
+                       </span>
+                       <span className="font-medium">-${appliedPromoCode.discount.toFixed(2)}</span>
+                     </div>
                    </div>
                  )}
 
@@ -1817,10 +1931,24 @@ export default function CheckoutPage() {
                    ) : (
                      <div className="space-y-2">
                        <div className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg p-3">
-                         <div className="flex items-center gap-2">
-                           <span className="text-sm font-medium text-green-800">Promo Code Applied:</span>
-                           <span className="font-mono font-bold text-green-900">{appliedPromoCode.code}</span>
-                           <span className="text-sm font-bold text-green-700">-${appliedPromoCode.discount.toFixed(2)}</span>
+                         <div className="flex flex-col gap-1">
+                           <div className="flex items-center gap-2 flex-wrap">
+                             <span className="text-sm font-medium text-green-800">Promo Code Applied:</span>
+                             <span className="font-mono font-bold text-green-900">{appliedPromoCode.code}</span>
+                             <span className="text-sm font-bold text-green-700">-${appliedPromoCode.discount.toFixed(2)}</span>
+                           </div>
+                           {(() => {
+                             const promo = getPromoCodeByCode(appliedPromoCode.code)
+                             const offer = formatPromoCustomerOffer(promo, promoProductNames)
+                             if (!offer) return null
+                             return (
+                               <p className="text-xs text-green-800">
+                                 {promo && (promo.applicableCategories?.length || promo.applicableProducts?.length)
+                                   ? `${offer} on eligible items only.`
+                                   : `${offer}.`}
+                               </p>
+                             )
+                           })()}
                          </div>
                          <button
                            type="button"
@@ -1858,7 +1986,7 @@ export default function CheckoutPage() {
                     // VIP 등급 할인 계산
                     let vipDiscount = 0
                     let vipGradeName = ''
-                    if (currentUser && currentUser.currentGrade !== undefined) {
+                    if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
                       const gradeCode = currentUser.currentGrade
                       const vipBenefit = getVIPGradeBenefitForCheckout(gradeCode, subtotal, cartItemsForDiscount)
                       
@@ -1898,7 +2026,7 @@ export default function CheckoutPage() {
                     // 중복 할인 허용 여부에 따라 총 할인 계산 (calculateTotal과 동일 로직)
                     let totalDiscount = 0
                     if (vipDiscount > 0 && promoDiscount > 0) {
-                      const vipBenefit = currentUser && currentUser.currentGrade !== undefined
+                      const vipBenefit = vipMember && currentUser && currentUser.currentGrade !== undefined
                         ? getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, cartItemsForDiscount)
                         : null
                       const promoCodeInfo = appliedPromoCode 
@@ -1934,7 +2062,15 @@ export default function CheckoutPage() {
                         )}
                         {promoDiscount > 0 && (
                           <div className="flex justify-between text-sm text-green-600 font-medium">
-                            <span>Promo Code Discount ({appliedPromoCode?.code})</span>
+                            <span>
+                              {formatPromoCodeDiscountCaption(
+                                appliedPromoCode?.code || '',
+                                formatPromoCustomerOffer(
+                                  appliedPromoCode ? getPromoCodeByCode(appliedPromoCode.code) : undefined,
+                                  promoProductNames
+                                )
+                              )}
+                            </span>
                             <span>-${promoDiscount.toFixed(2)}</span>
                           </div>
                         )}
@@ -1950,7 +2086,7 @@ export default function CheckoutPage() {
                       const paymentFee = selectedPaymentOption ? getPaymentFee(selectedPaymentOption, subtotal) : 0
                       const cartItemsForDiscount = buildCartItemsForDiscount()
                       let vipDiscount = 0
-                      if (currentUser && currentUser.currentGrade !== undefined) {
+                      if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
                       const vipBenefit = getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, cartItemsForDiscount)
                         vipDiscount = vipBenefit?.discount || 0
                         if (vipBenefit?.freeShipping) {
@@ -1961,7 +2097,7 @@ export default function CheckoutPage() {
 
                       let totalDiscount = 0
                       if (vipDiscount > 0 && promoDiscount > 0) {
-                        const vipBenefit = currentUser && currentUser.currentGrade !== undefined
+                        const vipBenefit = vipMember && currentUser && currentUser.currentGrade !== undefined
                           ? getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, cartItemsForDiscount)
                           : null
                         const promoCodeInfo = appliedPromoCode 

@@ -22,7 +22,7 @@ function normalizePhoneAu(input: string) {
 
 export default function OrdersPage() {
   const { t } = useTranslation()
-  const { orders } = useStore()
+  const { orders, mergeOrdersFromServer } = useStore()
   const { isLoggedIn, user } = useUserAuth()
 
   useCustomerOrdersLedgerSync()
@@ -62,22 +62,37 @@ export default function OrdersPage() {
     return userOrders.reduce((sum, order) => sum + (order.total || 0), 0)
   }, [isLoggedIn, user, orders])
 
-  const handleLookup = (e: React.FormEvent) => {
+  const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault()
     setLookupError('')
     const id = lookupId.trim()
     const email = normalizeEmail(lookupEmail)
-    const phone = normalizePhoneAu(lookupPhone)
-    const order = orders.find(o => {
-      const emailMatch = email ? normalizeEmail(o.customer.email) === email : false
-      const phoneMatch = phone ? normalizePhoneAu(o.customer.phone) === phone : false
-      return o.id === id && (emailMatch || phoneMatch)
-    })
-    if (!order) {
+    const phone = lookupPhone.trim()
+    if (!id || (!email && !phone)) {
       setLookupError(t('ordersPage.noMatch'))
       return
     }
-    window.location.href = `/orders/${order.id}`
+    try {
+      const res = await fetch('/api/orders/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          orderId: id,
+          ...(email ? { email } : {}),
+          ...(phone ? { phone } : {}),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.order?.id) {
+        setLookupError(typeof data.error === 'string' ? data.error : t('ordersPage.noMatch'))
+        return
+      }
+      mergeOrdersFromServer([data.order])
+      window.location.href = `/orders/${encodeURIComponent(String(data.order.id))}`
+    } catch {
+      setLookupError(t('ordersPage.noMatch'))
+    }
   }
 
   return (

@@ -18,6 +18,12 @@ import {
   normalizeAuthorisedBrandRow,
   type MarketSAuthorisedBrand,
 } from '@/lib/marketSAuthorisedBrands'
+import {
+  computePromoDiscountForCart,
+  promoHasLineRestrictions,
+  isPromoLineEligible,
+  promoIsCurrentlyActive,
+} from '@/lib/checkout/promoCheckoutDiscount'
 
 export type { MarketSAuthorisedBrand }
 
@@ -481,8 +487,8 @@ interface ContentStore {
   getActivePromoCodes: () => PromoCode[]
   getPromoCode: (id: string) => PromoCode | undefined
   getPromoCodeByCode: (code: string) => PromoCode | undefined
-  validatePromoCode: (code: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string }>, userId?: string, orders?: Array<{ promoCode?: string; customer: { email?: string; phone?: string; id?: string }; userId?: string; status?: string }>, userEmail?: string, userPhone?: string) => { valid: boolean; promoCode?: PromoCode; error?: string }
-  applyPromoCode: (code: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string }>) => { discount: number; promoCode: PromoCode } | null
+  validatePromoCode: (code: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string; price?: number; isHotGoods?: boolean }>, userId?: string, orders?: Array<{ promoCode?: string; customer: { email?: string; phone?: string; id?: string }; userId?: string; status?: string }>, userEmail?: string, userPhone?: string) => { valid: boolean; promoCode?: PromoCode; error?: string }
+  applyPromoCode: (code: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string; price?: number; isHotGoods?: boolean }>) => { discount: number; promoCode: PromoCode } | null
   incrementPromoCodeUsage: (id: string) => void
   activateScheduledPromoCodes: () => void
   // VIP 등급 혜택 관리 함수들
@@ -3189,7 +3195,7 @@ const defaultShippingOptions: ShippingOption[] = [
     id: 'market-s-untracked-letter',
     name: 'Untracked letter (Market S singles)',
     description:
-      'For 1–3 Single Item packs (and up to 3 sticker sheets in the same large letter) at 20 mm / 500 g or under. Tracking is not included. Choose Parcel Post if you need tracking.',
+      'For 1–3 Single Item packs at 20 mm / 500 g or under. Extra sticker items can share this letter. One higher-value pack (1+1 or 3-pack) can still use this letter; two or more of those packs require Parcel Post. Tracking is not included. Choose Parcel Post if you need tracking.',
     price: 3.7,
     deliveryTime: '2–8 business days',
     tracking: false,
@@ -5775,7 +5781,7 @@ scheduleLogAdminActivity({
         return state.promoCodes.find((code: PromoCode) => code.code.toUpperCase() === codeString.toUpperCase())
       },
 
-      validatePromoCode: (codeString: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string }>, userId?: string, orders?: Array<{ promoCode?: string; customer: { email?: string; phone?: string; id?: string }; userId?: string; status?: string }>, userEmail?: string, userPhone?: string) => {
+      validatePromoCode: (codeString: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string; price?: number; isHotGoods?: boolean }>, userId?: string, orders?: Array<{ promoCode?: string; customer: { email?: string; phone?: string; id?: string }; userId?: string; status?: string }>, userEmail?: string, userPhone?: string) => {
         const state = get()
         const promoCode = state.promoCodes.find((code: PromoCode) => code.code.toUpperCase() === codeString.toUpperCase())
         
@@ -5783,11 +5789,11 @@ scheduleLogAdminActivity({
           return { valid: false, error: 'Promo code not found' }
         }
 
-        if (!promoCode.isActive) {
+        const now = new Date()
+        if (!promoIsCurrentlyActive(promoCode, now)) {
           return { valid: false, error: 'Promo code is not active' }
         }
 
-        const now = new Date()
         if (promoCode.startDate && new Date(promoCode.startDate) > now) {
           return { valid: false, error: 'Promo code has not started yet' }
         }
@@ -5856,24 +5862,9 @@ scheduleLogAdminActivity({
           return { valid: false, error: `Minimum purchase amount of $${promoCode.minPurchaseAmount} required` }
         }
 
-        // Check applicable categories
-        if (promoCode.applicableCategories && promoCode.applicableCategories.length > 0 && cartItems) {
-          const cartCategories = cartItems.map((item: { productId: string; category?: string }) => item.category).filter(Boolean)
-          const hasApplicableCategory = cartCategories.some((cat: string | undefined) => 
-            promoCode.applicableCategories?.includes(cat || '')
-          )
-          if (!hasApplicableCategory) {
-            return { valid: false, error: 'Promo code does not apply to items in your cart' }
-          }
-        }
-
-        // Check applicable products
-        if (promoCode.applicableProducts && promoCode.applicableProducts.length > 0 && cartItems) {
-          const cartProductIds = cartItems.map((item: { productId: string; category?: string }) => item.productId)
-          const hasApplicableProduct = cartProductIds.some((id: string) => 
-            promoCode.applicableProducts?.includes(id)
-          )
-          if (!hasApplicableProduct) {
+        if (promoHasLineRestrictions(promoCode) && cartItems) {
+          const hasEligible = cartItems.some((item) => isPromoLineEligible(promoCode, item))
+          if (!hasEligible) {
             return { valid: false, error: 'Promo code does not apply to items in your cart' }
           }
         }
@@ -5881,9 +5872,8 @@ scheduleLogAdminActivity({
         return { valid: true, promoCode }
       },
 
-      applyPromoCode: (codeString: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string }>) => {
+      applyPromoCode: (codeString: string, subtotal: number, cartItems?: Array<{ productId: string; category?: string; price?: number; isHotGoods?: boolean }>) => {
         const state = get()
-        // 먼저 validatePromoCode로 검증
         const validation = state.validatePromoCode(codeString, subtotal, cartItems)
         
         if (!validation.valid || !validation.promoCode) {
@@ -5891,22 +5881,9 @@ scheduleLogAdminActivity({
         }
 
         const promoCode = validation.promoCode
+        const discount = computePromoDiscountForCart(promoCode, subtotal, cartItems)
 
-        let discount = 0
-
-        if (promoCode.discountType === 'percentage') {
-          discount = (subtotal * promoCode.discountValue) / 100
-          if (promoCode.maxDiscountAmount) {
-            discount = Math.min(discount, promoCode.maxDiscountAmount)
-          }
-        } else {
-          discount = promoCode.discountValue
-        }
-
-        // 할인 금액이 subtotal을 초과하지 않도록
-        discount = Math.min(discount, subtotal)
-
-        return { discount: Number(discount.toFixed(2)), promoCode }
+        return { discount, promoCode }
       },
 
       incrementPromoCodeUsage: (id: string) => {

@@ -7,6 +7,13 @@ import Header from '@/components/Header'
 import OrderTracking from '@/components/OrderTracking'
 import OrderEmailConfirmation from '@/components/OrderEmailConfirmation'
 import { useStore } from '@/lib/store'
+import { useContentStore } from '@/lib/contentStore'
+import {
+  formatPromoDiscountCaption,
+  formatPromoCodeDiscountCaption,
+  productNameMapFromOrderItems,
+  resolvePromoOfferFromCodes,
+} from '@/lib/checkout/promoCheckoutDiscount'
 import { useUserAuth } from '@/lib/userAuth'
 import { formatAuPhoneHyphen } from '@/lib/phone'
 import { useTranslation } from '@/lib/useTranslation'
@@ -27,6 +34,7 @@ export default function OrderDetailPage() {
   const router = useRouter()
   const { t } = useTranslation()
   const { orders, products, _hasHydrated } = useStore()
+  const promoCodes = useContentStore((s) => s.promoCodes)
   const { isLoggedIn, user } = useUserAuth()
   const { ledgerSyncDone } = useCustomerOrdersLedgerSync()
 
@@ -377,7 +385,16 @@ export default function OrderDetailPage() {
                 )}
                 {order.discount && order.discount > 0 && (
                   <div className="flex justify-between text-green-600 font-medium">
-                    <span>Discount {order.promoCode ? `(${order.promoCode})` : ''}</span>
+                    <span>
+                      {formatPromoDiscountCaption(
+                        order.promoCode || '',
+                        resolvePromoOfferFromCodes(
+                          order.promoCode,
+                          promoCodes,
+                          productNameMapFromOrderItems(order.items)
+                        )
+                      )}
+                    </span>
                     <span>-${order.discount.toFixed(2)}</span>
                   </div>
                 )}
@@ -388,7 +405,16 @@ export default function OrderDetailPage() {
                       <span>${(order.subtotal + order.shippingPrice + (order.paymentFee || 0)).toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between text-xs text-green-600 font-medium">
-                      <span>Promo Code Discount {order.promoCode ? `(${order.promoCode})` : ''}</span>
+                      <span>
+                        {formatPromoCodeDiscountCaption(
+                          order.promoCode || '',
+                          resolvePromoOfferFromCodes(
+                            order.promoCode,
+                            promoCodes,
+                            productNameMapFromOrderItems(order.items)
+                          )
+                        )}
+                      </span>
                       <span>-${order.discount.toFixed(2)}</span>
                     </div>
                   </div>

@@ -14,8 +14,6 @@ import CustomDesignStudioPreview from '@/components/CustomDesignStudioPreview'
 import { isStampsCheckoutEnabled } from '@/lib/stampsCommerce'
 import { TWO_LINE_SURCHARGE_DEFAULT as DEFAULT_TWO_LINE_SURCHARGE } from '@/lib/orderCustomizationSurcharge'
 import { canMutateStorefrontCart, cartNotReadyMessage } from '@/lib/cartMutateReady'
-import { customerLoginHrefWithNext } from '@/lib/storefrontLoginNext'
-
 // Suspense wrapper for useSearchParams
 export default function CustomDesignPage() {
   return (
@@ -282,12 +280,6 @@ function CustomDesignContent() {
       return
     }
 
-    if (!isLoggedIn) {
-      alert('Please login to add items to cart')
-      router.push(customerLoginHrefWithNext('/custom-design'))
-      return
-    }
-
     if (isDemo) {
       alert('Demo accounts cannot make purchases. Please create a real account.')
       return
@@ -359,12 +351,6 @@ function CustomDesignContent() {
     const ready = canMutateStorefrontCart()
     if (!ready.ok) {
       alert(cartNotReadyMessage(ready.reason))
-      return
-    }
-
-    if (!isLoggedIn) {
-      alert('Please login to place orders')
-      router.push(customerLoginHrefWithNext('/custom-design'))
       return
     }
 

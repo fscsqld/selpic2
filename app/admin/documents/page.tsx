@@ -1545,7 +1545,9 @@ If you have any questions, please contact us.`
                                     country: receiptOrder.address.country
                                   },
                                   items: receiptOrder.items.map((item: any) => ({
+                                    productId: item.productId,
                                     product: {
+                                      id: item.productId,
                                       name: item.name,
                                       price: item.price,
                                       image: item.image

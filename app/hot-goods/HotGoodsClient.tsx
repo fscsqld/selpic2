@@ -351,10 +351,6 @@ export default function HotGoodsClient({
       )
       return
     }
-    if (!isLoggedIn) {
-      alert('Please log in to add items to your cart.')
-      return
-    }
     const catalogProduct = products.find((item) => item.id === product.id) || storeProducts.find((item) => item.id === product.id)
     const cartItem = {
       product: catalogProduct || product,

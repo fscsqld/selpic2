@@ -1,5 +1,6 @@
 import type { Product } from '@/lib/store'
 import type { CatalogProductRecord } from '@/lib/server/catalogStore'
+import { stripLeakedMixedLabelsCatalogFields } from '@/lib/mixedLabelsProduct'
 
 const PLACEHOLDER_IMAGE = '/images/logo.png'
 
@@ -25,8 +26,9 @@ export function catalogRecordsToProducts(records: unknown): Product[] {
   return records.filter(isCatalogRecord).map((r) => {
     const img = typeof r.image === 'string' ? r.image.trim() : ''
     const { updatedAt: catalogSyncAt, ...rest } = r as CatalogProductRecord
+    const cleaned = stripLeakedMixedLabelsCatalogFields(rest as Product)
     return {
-      ...(rest as Product),
+      ...cleaned,
       id: r.id,
       name: r.name,
       price: r.price,

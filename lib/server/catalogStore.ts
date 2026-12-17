@@ -5,6 +5,7 @@ import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import { supabaseNoSessionClientOptions } from '@/lib/supabase/adminFetch'
 import { STOREFRONT_CATALOG_CONFIG_KEY } from '@/lib/siteConfigConstants'
 import type { CatalogProductRecord } from '@/lib/catalogProductRecord'
+import { stripLeakedMixedLabelsCatalogFields } from '@/lib/mixedLabelsProduct'
 
 export type { CatalogProductRecord }
 
@@ -34,6 +35,12 @@ function getCatalogSupabaseClient(): SupabaseClient | null {
   return catalogSupabaseAnonClient
 }
 
+function sanitizeCatalogProducts(products: CatalogProductRecord[]): CatalogProductRecord[] {
+  return (Array.isArray(products) ? products : []).map((product) =>
+    stripLeakedMixedLabelsCatalogFields(product)
+  )
+}
+
 export async function readCatalogSnapshot(): Promise<CatalogFileShape> {
   const client = getCatalogSupabaseClient()
   if (client) {
@@ -60,13 +67,13 @@ export async function readCatalogSnapshot(): Promise<CatalogFileShape> {
             updatedAt:
               (typeof obj.updatedAt === 'string' ? obj.updatedAt : '') ||
               (typeof data.updated_at === 'string' ? data.updated_at : ''),
-            products,
+            products: sanitizeCatalogProducts(products),
           }
         }
         if (Array.isArray(normalized)) {
           return {
             updatedAt: typeof data.updated_at === 'string' ? data.updated_at : '',
-            products: normalized as CatalogProductRecord[],
+            products: sanitizeCatalogProducts(normalized as CatalogProductRecord[]),
           }
         }
       }
@@ -82,13 +89,13 @@ export async function readCatalogSnapshot(): Promise<CatalogFileShape> {
       const snapshot = parsed as CatalogFileShape
       return {
         updatedAt: snapshot.updatedAt || '',
-        products: snapshot.products,
+        products: sanitizeCatalogProducts(snapshot.products),
       }
     }
     if (Array.isArray(parsed)) {
       return {
         updatedAt: '',
-        products: parsed,
+        products: sanitizeCatalogProducts(parsed),
       }
     }
     return { updatedAt: '', products: [] }

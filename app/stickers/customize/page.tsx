@@ -24,7 +24,6 @@ import {
 import { getStorefrontLineUnitPrice } from '@/lib/storefrontLinePrice'
 import MarketSBaitCrossSell from '@/components/MarketSBaitCrossSell'
 import { canMutateStorefrontCart, cartNotReadyMessage } from '@/lib/cartMutateReady'
-import { customerLoginHrefWithNext } from '@/lib/storefrontLoginNext'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 
 const DEFAULT_BG_IMAGE = '/images/STICKER1.jpg'
@@ -72,6 +71,12 @@ function StickerCustomizeContent() {
   const [isAddingToCart, setIsAddingToCart] = useState(false)
   /** Lines added to cart / checkout from this page (cart page can still change qty later) */
   const [orderQuantity, setOrderQuantity] = useState(1)
+
+  useEffect(() => {
+    const raw = Number(searchParams.get('qty'))
+    if (!Number.isFinite(raw) || raw < 1) return
+    setOrderQuantity(Math.min(99, Math.floor(raw)))
+  }, [searchParams])
   const [selectedStickerPackId, setSelectedStickerPackId] = useState('')
   const [customizedImage, setCustomizedImage] = useState<string | null>(null)
   const [textPosition, setTextPosition] = useState({ x: 50, y: 50 }) // 텍스트 위치 (퍼센트)
@@ -708,16 +713,6 @@ function StickerCustomizeContent() {
       return
     }
 
-    if (!isLoggedIn) {
-      alert('Please login to add items to cart')
-      const returnTo =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : '/stickers/customize'
-      router.push(customerLoginHrefWithNext(returnTo))
-      return
-    }
-
     if (isDemo) {
       alert('Demo accounts cannot make purchases. Please create a real account.')
       return
@@ -915,16 +910,6 @@ function StickerCustomizeContent() {
     const ready = canMutateStorefrontCart()
     if (!ready.ok) {
       alert(cartNotReadyMessage(ready.reason))
-      return
-    }
-
-    if (!isLoggedIn) {
-      alert('Please login to add items to cart')
-      const returnTo =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : '/stickers/customize'
-      router.push(customerLoginHrefWithNext(returnTo))
       return
     }
 

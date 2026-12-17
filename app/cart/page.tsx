@@ -14,7 +14,10 @@ import {
   useContentStore,
   type ShippingOption,
 } from '@/lib/contentStore'
-import { computeChargedShippingPrice } from '@/lib/shipping/computeChargedShippingPrice'
+import {
+  chargedShippingContextForCart,
+  computeChargedShippingPrice,
+} from '@/lib/shipping/computeChargedShippingPrice'
 import { getGradeInfo } from '@/lib/vipGradeConfig'
 import { getStorefrontLineUnitPrice } from '@/lib/storefrontLinePrice'
 import {
@@ -26,14 +29,18 @@ import { getCustomizationSurchargePerUnit } from '@/lib/orderCustomizationSurcha
 import { isStickerPackCartCustomizations } from '@/lib/stickerSheetBundles'
 import {
   cartPrefersTrackedLetterOverUntracked,
+  cartQualifiesForFreeTrackedDefault,
   getCartShippingRequirement,
   mergeShippingOptionsForCart,
-  preferredMarketSLetterOptionId,
+  preferredDefaultShippingOptionId,
 } from '@/lib/shipping/productShippingEligibility'
 import MarketSBaitCrossSell from '@/components/MarketSBaitCrossSell'
 import MarketSBundleUpsell from '@/components/MarketSBundleUpsell'
+import FreeShippingProximityNudge from '@/components/FreeShippingProximityNudge'
 import { getMarketSBundleUpsellOffers } from '@/lib/marketSBundleUpsell'
 import { getStorefrontAvailablePurchaseQty } from '@/lib/likedProductStock'
+import { repairCartLinesAgainstCatalog } from '@/lib/cartLinePriceRepair'
+import { isMixedLabelsProduct } from '@/lib/mixedLabelsProduct'
 import {
   formatPreorderShipsFromLabel,
   getMarketSPreorderUnavailableLabel,
@@ -68,12 +75,17 @@ export default function CartPage() {
     [validCart, products]
   )
 
-  const shippingRequirement = getCartShippingRequirement(
-    validCart.map((item) => ({
-      product: products.find((product) => product.id === item.product.id) || item.product,
+  const shippingLines = validCart.map((item) => {
+    const product = products.find((row) => row.id === item.product.id) || item.product
+    return {
+      product: {
+        ...product,
+        price: getStorefrontLineUnitPrice(product, item.customizations),
+      },
       quantity: item.quantity,
-    }))
-  )
+    }
+  })
+  const shippingRequirement = getCartShippingRequirement(shippingLines)
   const allShippingOptions = getActiveShippingOptions()
   // Same cast as checkout: merge may inject Market S synthetic letter row.
   const shippingOptions = mergeShippingOptionsForCart(
@@ -84,27 +96,39 @@ export default function CartPage() {
         freeShippingSettings.marketSUntrackedLetterFreeWhenThresholdMet,
     }
   ) as ShippingOption[]
-  const cartSubtotalForShip = cart.reduce(
-    (sum, item) => sum + getStorefrontLineUnitPrice(item) * item.quantity,
-    0
-  )
+  const cartSubtotalForShip = cart.reduce((sum, item) => {
+    if (!item?.product) return sum
+    const quantity =
+      typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity > 0
+        ? item.quantity
+        : 0
+    const product = products.find((row) => row.id === item.product.id) || item.product
+    return sum + getStorefrontLineUnitPrice(product, item.customizations) * quantity
+  }, 0)
   const preferTrackedLetter =
     shippingRequirement.allowUntrackedMaskLetter &&
-    cartPrefersTrackedLetterOverUntracked(
-      cart.map((item) => ({
-        product: { price: getStorefrontLineUnitPrice(item) },
-        quantity: item.quantity,
-      })),
-      cartSubtotalForShip
+    cartPrefersTrackedLetterOverUntracked(shippingLines, cartSubtotalForShip)
+  let vipFreeShippingForEstimate = false
+  if (currentUser && currentUser.currentGrade !== undefined && isLoggedIn) {
+    vipFreeShippingForEstimate = Boolean(
+      getVIPGradeBenefitForCheckout(currentUser.currentGrade, cartSubtotalForShip)?.freeShipping
     )
+  }
+  const freeTrackedDefault = cartQualifiesForFreeTrackedDefault({
+    merchandiseSubtotal: cartSubtotalForShip,
+    freeShippingEnabled: Boolean(freeShippingSettings.enabled),
+    freeShippingThreshold: Number(freeShippingSettings.threshold),
+    vipFreeShipping: vipFreeShippingForEstimate,
+  })
+  const estimatedShippingOptionId = preferredDefaultShippingOptionId({
+    requirement: shippingRequirement,
+    preferTrackedLetter,
+    freeTrackedDefault,
+    configuredDefaultId: shippingOptions.find((option) => option.isDefault)?.id,
+    availableOptionIds: shippingOptions.map((option) => option.id),
+  })
   const estimatedShippingOption =
-    shippingOptions.find((option) =>
-      shippingRequirement.allowUntrackedMaskLetter
-        ? option.id === preferredMarketSLetterOptionId(preferTrackedLetter)
-        : shippingRequirement.requiresParcel
-          ? option.id === 'parcel-post'
-          : option.isDefault
-    ) ||
+    shippingOptions.find((option) => option.id === estimatedShippingOptionId) ||
     shippingOptions.find((option) => option.id === 'market-s-untracked-letter') ||
     shippingOptions[0]
 
@@ -173,11 +197,28 @@ export default function CartPage() {
         item.product.id &&
         item.product.price !== undefined
     )
-    if (next.length !== cart.length) {
-      console.log('Pruning invalid cart items:', cart.length - next.length)
-      useStore.setState({ cart: next })
+    const repaired = repairCartLinesAgainstCatalog(next, products)
+    const changed =
+      repaired.length !== cart.length ||
+      repaired.some((item, index) => {
+        const prev = cart[index]
+        return (
+          !prev ||
+          prev.quantity !== item.quantity ||
+          prev.product?.id !== item.product?.id ||
+          prev.product?.price !== item.product?.price ||
+          prev.product?.subcategory !== item.product?.subcategory ||
+          prev.product?.customizationMode !== item.product?.customizationMode ||
+          Boolean((prev.product as { mixedLabelsSheetBundles?: unknown })?.mixedLabelsSheetBundles) !==
+            Boolean((item.product as { mixedLabelsSheetBundles?: unknown })?.mixedLabelsSheetBundles) ||
+          JSON.stringify(prev.customizations || {}) !== JSON.stringify(item.customizations || {})
+        )
+      })
+    if (changed) {
+      console.log('Pruning invalid cart items:', cart.length - repaired.length)
+      useStore.setState({ cart: repaired })
     }
-  }, [cart])
+  }, [cart, products])
 
   // Debug cart data
   useEffect(() => {
@@ -227,7 +268,8 @@ export default function CartPage() {
       const quantity = typeof item.quantity === 'number' && !isNaN(item.quantity) && item.quantity > 0
         ? item.quantity 
         : 0
-      const unitPrice = getStorefrontLineUnitPrice(item.product, item.customizations)
+      const product = products.find((row) => row.id === item.product.id) || item.product
+      const unitPrice = getStorefrontLineUnitPrice(product, item.customizations)
       return total + unitPrice * quantity
     }, 0)
   }
@@ -253,7 +295,8 @@ export default function CartPage() {
       }
       
       const normalizedCategory = normalizeCategory(category)
-      const unitPrice = getStorefrontLineUnitPrice(item.product, item.customizations)
+      const live = products.find((row) => row.id === item.product.id) || item.product
+      const unitPrice = getStorefrontLineUnitPrice(live, item.customizations)
       const lineTotal = unitPrice * (item.quantity || 0)
       
       return {
@@ -292,7 +335,8 @@ export default function CartPage() {
         estimatedShippingOption,
         subtotal,
         freeShippingSettings,
-        vipFreeShipping
+        vipFreeShipping,
+        chargedShippingContextForCart(shippingRequirement.requiresParcel, allShippingOptions)
       )
     : 0
   
@@ -313,13 +357,6 @@ export default function CartPage() {
     // Check if user is a demo user
     if (isDemo) {
       alert(t('cart.demoUserCheckoutBlocked'))
-      router.push('/login')
-      return
-    }
-    
-    // Check if user is logged in
-    if (!isLoggedIn) {
-      alert(t('cart.loginRequired'))
       router.push('/login')
       return
     }
@@ -376,6 +413,18 @@ export default function CartPage() {
             </Link>
           </div>
           <h1 className="text-3xl font-bold text-gray-900">Shopping Cart</h1>
+        </div>
+
+        <div className="mb-6">
+          <FreeShippingProximityNudge
+            cart={validCart}
+            catalog={products}
+            merchandiseSubtotal={subtotal}
+            vipFreeShipping={vipFreeShipping}
+            currentChargedShipping={finalShipping}
+            shippingOptions={allShippingOptions}
+            configuredDefaultId={shippingOptions.find((option) => option.isDefault)?.id}
+          />
         </div>
 
         <div className="grid lg:grid-cols-3 gap-8">
@@ -475,13 +524,27 @@ export default function CartPage() {
                               Color: {item.product.color}
                             </span>
                           )}
-                          <span
-                            className={`inline-flex items-center px-2 py-1 rounded-full ${
-                              item.product.inStock ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
-                            }`}
-                          >
-                            {item.product.inStock ? 'In Stock' : 'Out of Stock'}
-                          </span>
+                          {(() => {
+                            const liveStockProduct =
+                              products.find((row) => row.id === item.product.id) || item.product
+                            const availableQty = getStorefrontAvailablePurchaseQty(liveStockProduct)
+                            const preorderOpen = isMarketSPreorderOpen(liveStockProduct)
+                            const canBuy = availableQty > 0
+                            const label = preorderOpen
+                              ? 'Pre-order'
+                              : canBuy
+                                ? 'In Stock'
+                                : 'Out of Stock'
+                            return (
+                              <span
+                                className={`inline-flex items-center px-2 py-1 rounded-full ${
+                                  canBuy ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                                }`}
+                              >
+                                {label}
+                              </span>
+                            )
+                          })()}
                         </div>
                         
                         {/* Customization Options Display */}
@@ -614,9 +677,15 @@ export default function CartPage() {
                             )
                           })()
                         ) : (
-                          getCartCustomizationDisplayEntries(item.customizations).length > 0 && (
+                          getCartCustomizationDisplayEntries(
+                            item.customizations,
+                            products.find((row) => row.id === item.product.id) || item.product
+                          ).length > 0 && (
                             <div className="mt-2 space-y-1">
-                              {getCartCustomizationDisplayEntries(item.customizations).map(
+                              {getCartCustomizationDisplayEntries(
+                                item.customizations,
+                                products.find((row) => row.id === item.product.id) || item.product
+                              ).map(
                                 ([key, value]) => {
                                   const isColor =
                                     isCustomizationColourLabel(key) && String(value).startsWith('#')
@@ -639,7 +708,10 @@ export default function CartPage() {
                                   )
                                 }
                               )}
-                              {isMixedLabelsCartCustomizations(item.customizations) &&
+                              {isMixedLabelsProduct(
+                                products.find((row) => row.id === item.product.id) || item.product
+                              ) &&
+                                isMixedLabelsCartCustomizations(item.customizations) &&
                                 item.quantity > 1 && (
                                   <p className="text-xs text-gray-500">
                                     {item.quantity} packs · quantity is number of bundles, not sheets
@@ -692,12 +764,16 @@ export default function CartPage() {
                       </div>
                       <div className="text-right">
                         {(() => {
+                          const livePriceProduct =
+                            products.find((row) => row.id === item.product.id) || item.product
                           const unitPrice = getStorefrontLineUnitPrice(
-                            item.product,
+                            livePriceProduct,
                             item.customizations
                           )
                           const lineTotal = unitPrice * item.quantity
-                          const mixed = isMixedLabelsCartCustomizations(item.customizations)
+                          const mixed =
+                            isMixedLabelsProduct(livePriceProduct) &&
+                            isMixedLabelsCartCustomizations(item.customizations)
                           const stickerPack = isStickerPackCartCustomizations(item.customizations)
                           return (
                             <>
@@ -778,7 +854,10 @@ export default function CartPage() {
                   </span>
                 </div>
                 
-                {finalShipping > 0 && !vipFreeShipping && freeShippingSettings.enabled && (
+                {finalShipping > 0 &&
+                  !vipFreeShipping &&
+                  freeShippingSettings.enabled &&
+                  !(Number(freeShippingSettings.threshold) > 0) && (
                   <div className="rounded-lg bg-blue-50 p-3">
                     <div className="text-sm font-semibold text-blue-900">
                       {freeShippingSettings.message}
@@ -799,12 +878,14 @@ export default function CartPage() {
                   <p className="font-semibold">Shipping estimate</p>
                   <p className="mt-1">
                     {shippingRequirement.allowUntrackedMaskLetter
-                      ? preferTrackedLetter
-                        ? 'Tracked Letter (~$8.10) is the default estimate for higher-value Market S Single Item packs (e.g. 1+1 not saved as Family Bundle). Untracked letter and Parcel Post are still available at checkout.'
-                        : 'Untracked letter is the default estimate for 1–3 Market S Single Item packs (and up to 3 sticker sheets) at 20 mm / 500 g or under. Tracked Letter (~$8.10) and Parcel Post are available at checkout.'
+                      ? preferTrackedLetter || freeTrackedDefault
+                        ? 'Tracked Letter is the default estimate and includes tracking. Extra sticker items can share this letter. One higher-value pack (1+1 or 3-pack) can still ship as a letter. Two or more of those packs require Parcel Post. Untracked letter and Parcel Post are still available at checkout for this cart.'
+                        : 'Untracked letter is the default estimate for 1–3 Market S Single Item packs at 20 mm / 500 g or under. Extra sticker items can share that letter. Tracked Letter (~$8.10) and Parcel Post are available at checkout.'
                       : shippingRequirement.requiresParcel
-                      ? `Parcel service is required because this cart contains parcel-class goods, a Family Bundle, 4+ mask singles, more than 3 sticker sheets with Market S, or exceeds the 500 g / 20 mm letter limit (estimated ${shippingRequirement.totalWeightGrams} g).`
-                      : 'Standard Letter is the default estimate and does not include tracking.'}{' '}
+                      ? `Parcel Post is the default estimate because this cart contains parcel-class goods, a Family Bundle, 2+ higher-value Single Item packs, 4+ mask singles, or exceeds the 500 g / 20 mm letter limit (estimated ${shippingRequirement.totalWeightGrams} g).`
+                      : freeTrackedDefault
+                        ? 'Tracked Letter is the default estimate and includes tracking.'
+                        : 'Standard Letter is the default estimate and does not include tracking.'}{' '}
                     You can choose from the compatible delivery or Click &amp; Collect options at
                     checkout. Tracking and insurance are included only where shown.
                   </p>

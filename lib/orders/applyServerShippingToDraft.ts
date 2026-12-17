@@ -1,6 +1,9 @@
 import type { OrderRecord } from '@/lib/store'
 import { findActiveShippingOption } from '@/lib/server/cmsShippingConfig'
-import { computeChargedShippingPrice } from '@/lib/shipping/computeChargedShippingPrice'
+import {
+  chargedShippingContextForCart,
+  computeChargedShippingPrice,
+} from '@/lib/shipping/computeChargedShippingPrice'
 import { buildOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
 import {
   getCartShippingRequirement,
@@ -28,7 +31,7 @@ export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promis
     throw new Error('Selected shipping option is not available.')
   }
 
-  const { option, freeShippingSettings, vipFreeShippingByGrade } = found
+  const { option, freeShippingSettings, vipFreeShippingByGrade, shippingOptions } = found
   const shippingRequirement = getCartShippingRequirement(
     (orderDraft.items || []).map((item) => ({
       product: {
@@ -40,6 +43,7 @@ export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promis
           item.shippingWeightGrams ||
           (Number(item.weightKg) > 0 ? Number(item.weightKg) * 1000 : undefined),
         shippingThicknessMm: item.shippingThicknessMm,
+        price: Number(item.price) || Number(item.baseUnitPrice) || 0,
       },
       quantity: item.quantity,
     }))
@@ -64,7 +68,8 @@ export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promis
     option,
     itemsSubtotal,
     freeShippingSettings,
-    vipFreeShipping
+    vipFreeShipping,
+    chargedShippingContextForCart(shippingRequirement.requiresParcel, shippingOptions)
   )
   const snapshot = buildOrderShippingSnapshot(option, charged)
 

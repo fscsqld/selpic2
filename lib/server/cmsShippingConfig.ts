@@ -153,6 +153,7 @@ export async function findActiveShippingOption(optionId: string): Promise<{
   option: ShippingOptionForPricing
   freeShippingSettings: FreeShippingSettingsLike
   vipFreeShippingByGrade: Record<number, boolean>
+  shippingOptions: ShippingOptionForPricing[]
 } | null> {
   const id = String(optionId || '').trim()
   if (!id) return null
@@ -166,6 +167,7 @@ export async function findActiveShippingOption(optionId: string): Promise<{
       ),
       freeShippingSettings: cfg.freeShippingSettings,
       vipFreeShippingByGrade: cfg.vipFreeShippingByGrade,
+      shippingOptions: cfg.shippingOptions,
     }
   }
   const option = cfg.shippingOptions.find((o) => o.id === id && o.isActive !== false)
@@ -174,5 +176,6 @@ export async function findActiveShippingOption(optionId: string): Promise<{
     option,
     freeShippingSettings: cfg.freeShippingSettings,
     vipFreeShippingByGrade: cfg.vipFreeShippingByGrade,
+    shippingOptions: cfg.shippingOptions,
   }
 }

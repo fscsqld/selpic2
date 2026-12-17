@@ -218,7 +218,7 @@ export default function BenefitsPage() {
                 <div className="text-gray-700">Must be used within the specified timeframe.</div>
 
                 <div className="text-gray-800">Product Restrictions</div>
-                <div className="text-gray-700">Applicable only to certain products or categories.</div>
+                <div className="text-gray-700">A restricted code discounts only the eligible products or categories. Checkout shows the scope, for example 10% off Stickers.</div>
 
                 <div className="text-gray-800">User Limits</div>
                 <div className="text-gray-700">May be restricted for use only by the account to which it was issued.</div>

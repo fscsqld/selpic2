@@ -4,12 +4,13 @@ import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import { SAFE_API_ERROR_MESSAGE, logAndSafeMessage } from '@/lib/api/safeError'
 import { buildOrdersTableUpdate } from '@/lib/orders/orderDbColumns'
 import { sanitizeStorefrontBankOrderDraft, type BankOrderDraft } from '@/lib/orders/sanitizeStorefrontBankOrderDraft'
-import { requireStorefrontCheckoutSession } from '@/lib/orders/requireStorefrontCheckoutSession'
+import { resolveStorefrontCheckoutIdentity } from '@/lib/orders/requireStorefrontCheckoutSession'
 import { notifyAdminsOfNewOrder } from '@/lib/server/adminInboundNotify'
 import { incrementMarketSPreorderSoldFromOrder } from '@/lib/orders/incrementMarketSPreorderSold'
 
 /**
- * Storefront bank-transfer checkout: catalog/total validation + signed-in session required.
+ * Storefront bank-transfer checkout: catalog/total validation.
+ * Signed-in members bind the session email. Guests use a validated form email.
  * Insert uses service_role after sanitize.
  */
 export async function POST(req: Request) {
@@ -24,12 +25,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid order draft.' }, { status: 400 })
     }
 
-    const sessionGate = await requireStorefrontCheckoutSession()
+    const sessionGate = await resolveStorefrontCheckoutIdentity(req, orderDraft.customer?.email)
     if (!sessionGate.ok) {
       return NextResponse.json({ error: sessionGate.error }, { status: sessionGate.status })
     }
 
-    // Bind order contact email to the signed-in account (form field may differ).
+    // Members: bind session email. Guests: bind the validated form email.
     const orderDraftBound: BankOrderDraft = {
       ...orderDraft,
       customer: {
@@ -40,7 +41,9 @@ export async function POST(req: Request) {
 
     let sanitizedDraft: BankOrderDraft
     try {
-      sanitizedDraft = await sanitizeStorefrontBankOrderDraft(orderDraftBound, sessionGate.email)
+      sanitizedDraft = await sanitizeStorefrontBankOrderDraft(orderDraftBound, sessionGate.email, {
+        applyVip: sessionGate.applyVip,
+      })
     } catch (validationError) {
       const message = validationError instanceof Error ? validationError.message : 'Invalid order.'
       return NextResponse.json({ error: message }, { status: 400 })

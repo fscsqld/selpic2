@@ -157,8 +157,10 @@ export default function ShippingOptionsManager() {
                     <span className="text-sm">
                       <span className="font-medium">Market S untracked letter free when threshold is met</span>
                       <span className="block text-gray-500 mt-0.5">
-                        Same idea as Standard Letter. Turn off to keep charging the Market S letter rate
-                        even when the cart reaches the free-shipping threshold.
+                        When Enable Free Shipping is on and the cart meets the threshold, Market S
+                        letter, tracked letter, and Parcel Post are fully free. Express Post is
+                        charged as the difference above the regular tracked option for that cart.
+                        This checkbox is kept for older CMS data.
                       </span>
                     </span>
                   </label>
@@ -593,7 +595,8 @@ function ShippingOptionModal({
                         placeholder="e.g., 2.40"
                       />
                       <p className="text-xs text-gray-500 mt-1">
-                        Amount to discount when order reaches free shipping threshold
+                        When Free Shipping is enabled and the order meets the threshold, this
+                        option is charged $0. The discount amount is kept for older CMS data.
                       </p>
                     </div>
                   )}

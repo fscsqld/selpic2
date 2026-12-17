@@ -3,7 +3,7 @@
 import {
   DEFAULT_MIXED_LABELS_SHEET_BUNDLES,
   type MixedLabelsSheetBundle,
-} from '@/lib/mixedLabelsPricing'
+} from './mixedLabelsPricing'
 
 export const MIXED_LABELS_SUBCATEGORY = 'Mixed Labels'
 
@@ -23,12 +23,65 @@ export function isMixedLabelsSubcategory(value?: string): boolean {
 }
 
 export function isMixedLabelsProduct(product: {
+  category?: string
   subcategory?: string
   customizationMode?: string
+  isHotGoods?: boolean
 }): boolean {
+  const category = String(product.category || '')
+    .trim()
+    .toLowerCase()
+  if (product.isHotGoods === true || category === 'hotgoods') return false
+  if (category && category !== 'stickers') return false
   return (
     product.customizationMode === MIXED_LABELS_CUSTOMIZATION_MODE ||
     isMixedLabelsSubcategory(product.subcategory)
+  )
+}
+
+/**
+ * Catalog rows sometimes carry Mixed Labels sheet bundles copied from admin defaults.
+ * Keep those fields only on real Mixed Labels SKUs so masks/name labels keep catalog prices.
+ */
+export function stripLeakedMixedLabelsCatalogFields<T extends {
+  category?: string
+  subcategory?: string
+  customizationMode?: string
+  isHotGoods?: boolean
+  mixedLabelsSheetBundles?: unknown
+  mixedSheetTemplateId?: unknown
+  mixedLabelsNameMaxLength?: unknown
+  mixedLabelsNameHint?: unknown
+}>(product: T): T {
+  if (!product || isMixedLabelsProduct(product)) return product
+  const next = { ...product }
+  delete next.mixedLabelsSheetBundles
+  delete next.mixedSheetTemplateId
+  delete next.mixedLabelsNameMaxLength
+  delete next.mixedLabelsNameHint
+  if (next.customizationMode === MIXED_LABELS_CUSTOMIZATION_MODE) {
+    delete next.customizationMode
+  }
+  return next
+}
+
+export function catalogProductHasLeakedMixedLabelsFields(product: {
+  category?: string
+  subcategory?: string
+  customizationMode?: string
+  isHotGoods?: boolean
+  mixedLabelsSheetBundles?: unknown
+  mixedSheetTemplateId?: unknown
+  mixedLabelsNameMaxLength?: unknown
+  mixedLabelsNameHint?: unknown
+} | null | undefined): boolean {
+  if (!product || isMixedLabelsProduct(product)) return false
+  return Boolean(
+    product.mixedLabelsSheetBundles ||
+      product.mixedSheetTemplateId ||
+      product.mixedLabelsNameMaxLength != null ||
+      product.mixedLabelsNameHint ||
+      product.customizationMode === MIXED_LABELS_CUSTOMIZATION_MODE
   )
 }
 

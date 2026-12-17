@@ -8,7 +8,7 @@ import { getStorefrontLinePriceBreakdown } from '@/lib/storefrontLinePrice'
 import { isValidAuPhone } from '@/lib/phone'
 import { applyServerShippingToDraft } from '@/lib/orders/applyServerShippingToDraft'
 import { applyServerCheckoutMoney } from '@/lib/orders/applyServerCheckoutMoney'
-import { requireStorefrontCheckoutSession } from '@/lib/orders/requireStorefrontCheckoutSession'
+import { resolveStorefrontCheckoutIdentity } from '@/lib/orders/requireStorefrontCheckoutSession'
 import { readCmsCheckoutPricingConfig } from '@/lib/server/cmsCheckoutPricingConfig'
 import { resolveStorefrontVipGradeFromOrders } from '@/lib/server/resolveStorefrontVipGrade'
 import {
@@ -35,7 +35,8 @@ function normalizeSiteOriginFromEnv(): string {
 
 async function validateTotalsAndBuildLineItems(
   orderDraft: OrderDraft,
-  sessionEmail: string
+  sessionEmail: string,
+  applyVip = true
 ): Promise<{
   line_items: Stripe.Checkout.SessionCreateParams.LineItem[]
   discountCents: number
@@ -121,11 +122,14 @@ async function validateTotalsAndBuildLineItems(
   }
 
   const cms = await readCmsCheckoutPricingConfig()
-  const { gradeCode } = await resolveStorefrontVipGradeFromOrders({
-    email: sessionEmail,
-    phone: orderDraft.customer?.phone,
-    gradeConfigs: cms.vipGradeConfigs,
-  })
+  const { gradeCode: resolvedGrade } = applyVip
+    ? await resolveStorefrontVipGradeFromOrders({
+        email: sessionEmail,
+        phone: orderDraft.customer?.phone,
+        gradeConfigs: cms.vipGradeConfigs,
+      })
+    : { gradeCode: 0 }
+  const gradeCode = applyVip ? resolvedGrade : 0
 
   const draftWithCatalogSubtotal: OrderDraft = {
     ...orderDraft,
@@ -138,6 +142,7 @@ async function validateTotalsAndBuildLineItems(
     orderDraft: shippingValidated,
     sessionEmail,
     paymentType: 'stripe',
+    applyVip,
   })
 
   const shipCents = Math.max(0, audCents(moneyValidated.shippingPrice))
@@ -206,7 +211,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid order draft' }, { status: 400 })
     }
 
-    const sessionGate = await requireStorefrontCheckoutSession()
+    const sessionGate = await resolveStorefrontCheckoutIdentity(req, orderDraft.customer?.email)
     if (!sessionGate.ok) {
       return NextResponse.json({ error: sessionGate.error }, { status: sessionGate.status })
     }
@@ -238,7 +243,8 @@ export async function POST(req: Request) {
     try {
       ;({ line_items, discountCents, sanitizedOrderDraft } = await validateTotalsAndBuildLineItems(
         orderDraftBound,
-        sessionGate.email
+        sessionGate.email,
+        sessionGate.applyVip
       ))
     } catch (validationError) {
       const message = validationError instanceof Error ? validationError.message : 'Invalid checkout totals.'

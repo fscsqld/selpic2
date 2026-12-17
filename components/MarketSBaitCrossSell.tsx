@@ -2,12 +2,10 @@
 
 import Link from 'next/link'
 import { useStore } from '@/lib/store'
-import { useUserAuth } from '@/lib/userAuth'
 import { cartAlreadyHasProduct, findMarketSBaitProduct } from '@/lib/marketSBaitProduct'
 
 export default function MarketSBaitCrossSell() {
   const { products, cart, addToCart } = useStore()
-  const { isLoggedIn } = useUserAuth()
   const bait = findMarketSBaitProduct(products)
   if (!bait) return null
   if (cartAlreadyHasProduct(cart.map((item) => item.product?.id), bait.id)) return null
@@ -32,7 +30,7 @@ export default function MarketSBaitCrossSell() {
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => addToCart({ product: bait, quantity: 1, customizations: {} }, isLoggedIn)}
+              onClick={() => addToCart({ product: bait, quantity: 1, customizations: {} }, true)}
               className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
             >
               Add to cart
@@ -41,11 +39,6 @@ export default function MarketSBaitCrossSell() {
               View
             </Link>
           </div>
-          {!isLoggedIn && (
-            <p className="mt-2 text-xs text-slate-600">
-              Login is required to add this item to your cart.
-            </p>
-          )}
         </div>
       </div>
     </aside>

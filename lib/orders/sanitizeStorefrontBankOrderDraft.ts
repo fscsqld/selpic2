@@ -24,7 +24,8 @@ function audCents(amount: number): number {
  */
 export async function sanitizeStorefrontBankOrderDraft(
   orderDraft: BankOrderDraft,
-  sessionEmail?: string
+  sessionEmail?: string,
+  options?: { applyVip?: boolean }
 ): Promise<BankOrderDraft> {
   if (!Array.isArray(orderDraft.items) || orderDraft.items.length === 0) {
     throw new Error('Order must include at least one item.')
@@ -124,13 +125,16 @@ export async function sanitizeStorefrontBankOrderDraft(
   const emailForMoney = String(sessionEmail || orderDraft.customer?.email || '')
     .trim()
     .toLowerCase()
-  const { gradeCode } = emailForMoney
-    ? await resolveStorefrontVipGradeFromOrders({
-        email: emailForMoney,
-        phone: orderDraft.customer?.phone,
-        gradeConfigs: cms.vipGradeConfigs,
-      })
-    : { gradeCode: Number(orderDraft.vipGradeCode) || 0 }
+  const applyVip = options?.applyVip !== false
+  const { gradeCode } = !applyVip
+    ? { gradeCode: 0 }
+    : emailForMoney
+      ? await resolveStorefrontVipGradeFromOrders({
+          email: emailForMoney,
+          phone: orderDraft.customer?.phone,
+          gradeConfigs: cms.vipGradeConfigs,
+        })
+      : { gradeCode: Number(orderDraft.vipGradeCode) || 0 }
 
   const withCatalog: BankOrderDraft = {
     ...orderDraft,
@@ -144,6 +148,7 @@ export async function sanitizeStorefrontBankOrderDraft(
         orderDraft: shippingValidated,
         sessionEmail: emailForMoney,
         paymentType: orderDraft.paymentMethod === 'stripe' ? 'stripe' : 'bank',
+        applyVip,
       })
     : shippingValidated
 

@@ -304,7 +304,9 @@ export default function OrderEmailConfirmation({
                   customer: order.customer,
                   address: order.address,
                   items: order.items.map(item => ({
+                    productId: item.productId,
                     product: {
+                      id: item.productId,
                       name: item.name,
                       price: item.price,
                       image: item.image

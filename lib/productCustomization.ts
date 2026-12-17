@@ -1,10 +1,12 @@
-import type { Product } from '@/lib/store'
-import { isMixedLabelsProduct } from '@/lib/mixedLabelsProduct'
+import { isMixedLabelsProduct } from './mixedLabelsProduct'
 
-type ProductCustomizationLike = Pick<
-  Product,
-  'id' | 'category' | 'subcategory' | 'customizationOptions' | 'customizationMode'
->
+type ProductCustomizationLike = {
+  id: string
+  category?: string
+  subcategory?: string
+  customizationOptions?: unknown[]
+  customizationMode?: string
+}
 
 function normalizedCategory(category?: string): string {
   return (category || '').trim().toLowerCase()

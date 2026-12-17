@@ -201,9 +201,11 @@ export default function StickersPage() {
         mixedSheetTemplateId: (product as any).mixedSheetTemplateId || '',
         mixedLabelsNameMaxLength: (product as any).mixedLabelsNameMaxLength,
         mixedLabelsNameHint: (product as any).mixedLabelsNameHint || '',
-        mixedLabelsSheetBundles: sanitizeMixedLabelsSheetBundles(
-          (product as any).mixedLabelsSheetBundles
-        ),
+        mixedLabelsSheetBundles:
+          (product as any).customizationMode === 'fixed-mixed-sheet' ||
+          String((product as any).subcategory || '').trim() === 'Mixed Labels'
+            ? sanitizeMixedLabelsSheetBundles((product as any).mixedLabelsSheetBundles)
+            : undefined,
         enableStickerPackOptions: !!(product as any).enableStickerPackOptions,
         stickerSheetBundles: sanitizeStickerSheetBundles((product as any).stickerSheetBundles),
         limitedEditionText: (product as any).limitedEditionText || '',

@@ -21,6 +21,10 @@ export function getStorefrontLineUnitPrice(
     enableStickerPackOptions?: boolean
     stickerSheetBundles?: StickerSheetBundle[]
     size?: string
+    subcategory?: string
+    customizationMode?: string
+    category?: string
+    isHotGoods?: boolean
   },
   customizations?: Record<string, string>
 ): number {
@@ -38,6 +42,10 @@ export function getStorefrontLinePriceBreakdown(
     enableStickerPackOptions?: boolean
     stickerSheetBundles?: StickerSheetBundle[]
     size?: string
+    subcategory?: string
+    customizationMode?: string
+    category?: string
+    isHotGoods?: boolean
   },
   customizations?: Record<string, string>
 ): StorefrontLinePriceBreakdown {
