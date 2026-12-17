@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  endOfLocalDay,
+  endOfLocalMonth,
+  endOfLocalYear,
   formatAdminWeekRangeLabel,
   listRecentSundayWeeks,
+  startOfLocalDay,
+  startOfLocalMonth,
+  startOfLocalYear,
   startOfSundayWeek,
 } from './adminSalesPeriod'
 
@@ -24,6 +30,20 @@ describe('formatAdminWeekRangeLabel', () => {
     const start = new Date(2025, 11, 28)
     const end = new Date(2026, 0, 3, 23, 59, 59, 999)
     expect(formatAdminWeekRangeLabel(start, end)).toBe('28 Dec 2025 – 3 Jan 2026')
+  })
+})
+
+describe('local period ends', () => {
+  it('keeps an evening order inside the same calendar day, month, and year', () => {
+    const evening = new Date(2026, 11, 31, 18, 30, 0)
+    expect(evening.getTime()).toBeGreaterThanOrEqual(startOfLocalDay(evening).getTime())
+    expect(evening.getTime()).toBeLessThanOrEqual(endOfLocalDay(evening).getTime())
+    expect(evening.getTime()).toBeGreaterThanOrEqual(startOfLocalMonth(evening).getTime())
+    expect(evening.getTime()).toBeLessThanOrEqual(endOfLocalMonth(evening).getTime())
+    expect(evening.getTime()).toBeGreaterThanOrEqual(startOfLocalYear(evening).getTime())
+    expect(evening.getTime()).toBeLessThanOrEqual(endOfLocalYear(evening).getTime())
+    expect(endOfLocalMonth(evening).getDate()).toBe(31)
+    expect(endOfLocalYear(evening).getMonth()).toBe(11)
   })
 })
 

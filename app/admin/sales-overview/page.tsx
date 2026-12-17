@@ -3,17 +3,26 @@
 import AdminRoute from '@/components/AdminRoute'
 import AdminPageHeader from '@/components/AdminPageHeader'
 import { useStore } from '@/lib/store'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import { DollarSign, TrendingUp, BarChart3, FileText, FileDown, Package, Tag, Award, Store, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { LineChart, Line, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts'
 import SafeResponsiveChart from '@/components/admin/SafeResponsiveChart'
 import {
+  endOfLocalDay,
+  endOfLocalMonth,
+  endOfLocalYear,
   formatAdminChartDay,
   formatAdminWeekRangeLabel,
   listRecentSundayWeeks,
+  startOfLocalDay,
+  startOfLocalMonth,
+  startOfLocalYear,
 } from '@/lib/adminSalesPeriod'
 import { aggregateSalesByPlatform } from '@/lib/orders/salesByPlatform'
+import { aggregateSalesMoneyBreakdown } from '@/lib/orders/salesMoneyBreakdown'
+
+type MoneyPeriod = 'today' | 'thisWeek' | 'thisMonth' | 'thisYear'
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4']
 const PLATFORM_COLORS: Record<string, string> = {
@@ -32,15 +41,37 @@ export default function SalesOverviewPage() {
 }
 
 function SalesOverviewPageContent() {
-  const { orders, products } = useStore()
+  const { orders, mergeOrdersFromServer, _hasHydrated, refreshOrdersFromStorage } = useStore()
   const router = useRouter()
   /** Admin UI: English only (see .cursor/rules/admin-ui-english.mdc). */
   const [isKo] = useState(false)
   const [selectedPeriod, setSelectedPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('monthly')
+  const [moneyPeriod, setMoneyPeriod] = useState<MoneyPeriod>('thisYear')
   const [showReportModal, setShowReportModal] = useState(false)
   const [reportPeriod, setReportPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom'>('monthly')
   const [customDateFrom, setCustomDateFrom] = useState('')
   const [customDateTo, setCustomDateTo] = useState('')
+
+  const syncOrdersFromServer = useCallback(async () => {
+    try {
+      const res = await fetch('/api/orders', { cache: 'no-store', credentials: 'same-origin' })
+      if (!res.ok) return
+      const data = await res.json()
+      if (Array.isArray(data.orders) && data.orders.length > 0) {
+        mergeOrdersFromServer(data.orders)
+      }
+    } catch {
+      /* ledger unavailable — keep local orders */
+    }
+  }, [mergeOrdersFromServer])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !_hasHydrated) return
+    void (async () => {
+      await syncOrdersFromServer()
+      refreshOrdersFromStorage()
+    })()
+  }, [_hasHydrated, syncOrdersFromServer, refreshOrdersFromStorage])
 
   const T = isKo
     ? {
@@ -92,7 +123,17 @@ function SalesOverviewPageContent() {
         avgPrice: '평균 가격',
         vipGrade: 'VIP 등급',
         customers: '고객 수',
-        close: '닫기'
+        close: '닫기',
+        moneyBreakdown: 'Money breakdown',
+        merchandiseSales: 'Merchandise sales',
+        discounts: 'Discounts',
+        shippingCharged: 'Shipping charged',
+        paymentFeesCharged: 'Payment fees charged',
+        customerPaid: 'Customer paid',
+        merchandise: 'Merchandise',
+        lines: 'Lines',
+        amount: 'Amount',
+        line: 'Line'
       }
     : {
         title: 'Sales Overview',
@@ -143,30 +184,40 @@ function SalesOverviewPageContent() {
         avgPrice: 'Average Price',
         vipGrade: 'VIP Grade',
         customers: 'Customers',
-        close: 'Close'
+        close: 'Close',
+        moneyBreakdown: 'Money breakdown',
+        merchandiseSales: 'Merchandise sales',
+        discounts: 'Discounts',
+        shippingCharged: 'Shipping charged',
+        paymentFeesCharged: 'Payment fees charged',
+        customerPaid: 'Customer paid',
+        merchandise: 'Merchandise',
+        lines: 'Lines',
+        amount: 'Amount',
+        line: 'Line'
       }
 
   // Helper function to filter orders by date range
-  const getOrdersInRange = (startDate: Date, endDate: Date) => {
+  const getOrdersInRange = useCallback((startDate: Date, endDate: Date) => {
     return orders.filter(order => {
       const orderDate = new Date(order.createdAtIso)
       return orderDate >= startDate && orderDate <= endDate && order.status !== 'cancelled'
     })
-  }
+  }, [orders])
 
   // Real-time Statistics with comparison
   const realTimeStats = useMemo(() => {
     const now = new Date()
     
     // Today
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000)
-    const todayOrders = getOrdersInRange(today, tomorrow)
+    const today = startOfLocalDay(now)
+    const todayEnd = endOfLocalDay(now)
+    const todayOrders = getOrdersInRange(today, todayEnd)
     const todayRevenue = todayOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
     // Yesterday
     const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000)
-    const yesterdayOrders = getOrdersInRange(yesterday, today)
+    const yesterdayOrders = getOrdersInRange(yesterday, endOfLocalDay(yesterday))
     const yesterdayRevenue = yesterdayOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
     // This Week / Last Week — Sunday–Saturday, same bounds as the weekly chart
@@ -177,26 +228,28 @@ function SalesOverviewPageContent() {
     const lastWeekRevenue = lastWeekOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
     // This Month
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+    const monthStart = startOfLocalMonth(now)
+    const monthEnd = endOfLocalMonth(now)
     const thisMonthOrders = getOrdersInRange(monthStart, monthEnd)
     const thisMonthRevenue = thisMonthOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
     // Last Month
-    const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const lastMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0)
+    const lastMonthRef = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    const lastMonthStart = startOfLocalMonth(lastMonthRef)
+    const lastMonthEnd = endOfLocalMonth(lastMonthRef)
     const lastMonthOrders = getOrdersInRange(lastMonthStart, lastMonthEnd)
     const lastMonthRevenue = lastMonthOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
     // This Year
-    const yearStart = new Date(now.getFullYear(), 0, 1)
-    const yearEnd = new Date(now.getFullYear(), 11, 31)
+    const yearStart = startOfLocalYear(now)
+    const yearEnd = endOfLocalYear(now)
     const thisYearOrders = getOrdersInRange(yearStart, yearEnd)
     const thisYearRevenue = thisYearOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
     // Last Year
-    const lastYearStart = new Date(now.getFullYear() - 1, 0, 1)
-    const lastYearEnd = new Date(now.getFullYear() - 1, 11, 31)
+    const lastYearRef = new Date(now.getFullYear() - 1, 0, 1)
+    const lastYearStart = startOfLocalYear(lastYearRef)
+    const lastYearEnd = endOfLocalYear(lastYearRef)
     const lastYearOrders = getOrdersInRange(lastYearStart, lastYearEnd)
     const lastYearRevenue = lastYearOrders.reduce((sum, o) => sum + (o.total || 0), 0)
     
@@ -231,7 +284,37 @@ function SalesOverviewPageContent() {
         growth: calculateGrowth(thisYearRevenue, lastYearRevenue)
       }
     }
-  }, [orders])
+  }, [getOrdersInRange])
+
+  const moneyPeriodLabel =
+    moneyPeriod === 'today'
+      ? T.today
+      : moneyPeriod === 'thisWeek'
+        ? T.thisWeek
+        : moneyPeriod === 'thisMonth'
+          ? T.thisMonth
+          : T.thisYear
+
+  const moneyBreakdown = useMemo(() => {
+    const now = new Date()
+    let start = startOfLocalYear(now)
+    let end = endOfLocalYear(now)
+    if (moneyPeriod === 'today') {
+      start = startOfLocalDay(now)
+      end = endOfLocalDay(now)
+    } else if (moneyPeriod === 'thisWeek') {
+      const [, thisWeekBounds] = listRecentSundayWeeks(2, now)
+      start = thisWeekBounds.start
+      end = thisWeekBounds.endInclusive
+    } else if (moneyPeriod === 'thisMonth') {
+      start = startOfLocalMonth(now)
+      end = endOfLocalMonth(now)
+    }
+    return aggregateSalesMoneyBreakdown(getOrdersInRange(start, end))
+  }, [getOrdersInRange, moneyPeriod])
+
+  const formatDiscountAmount = (amount: number) =>
+    amount > 0 ? `−$${amount.toFixed(2)}` : `$${amount.toFixed(2)}`
 
   // Period-based revenue chart data
   const chartData = useMemo(() => {
@@ -240,9 +323,8 @@ function SalesOverviewPageContent() {
     if (selectedPeriod === 'daily') {
       const now = new Date()
       for (let i = 6; i >= 0; i--) {
-        const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
-        const nextDate = new Date(date.getTime() + 24 * 60 * 60 * 1000)
-        const periodOrders = getOrdersInRange(date, nextDate)
+        const date = startOfLocalDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))
+        const periodOrders = getOrdersInRange(date, endOfLocalDay(date))
         const revenue = periodOrders.reduce((sum, o) => sum + (o.total || 0), 0)
         data.push({
           period: formatAdminChartDay(date),
@@ -263,8 +345,9 @@ function SalesOverviewPageContent() {
     } else if (selectedPeriod === 'monthly') {
       const now = new Date()
       for (let i = 11; i >= 0; i--) {
-        const monthStart = new Date(now.getFullYear(), now.getMonth() - i, 1)
-        const monthEnd = new Date(now.getFullYear(), now.getMonth() - i + 1, 0)
+        const monthRef = new Date(now.getFullYear(), now.getMonth() - i, 1)
+        const monthStart = startOfLocalMonth(monthRef)
+        const monthEnd = endOfLocalMonth(monthRef)
         const periodOrders = getOrdersInRange(monthStart, monthEnd)
         const revenue = periodOrders.reduce((sum, o) => sum + (o.total || 0), 0)
         data.push({
@@ -276,8 +359,9 @@ function SalesOverviewPageContent() {
     } else if (selectedPeriod === 'yearly') {
       const now = new Date()
       for (let i = 4; i >= 0; i--) {
-        const yearStart = new Date(now.getFullYear() - i, 0, 1)
-        const yearEnd = new Date(now.getFullYear() - i, 11, 31)
+        const yearRef = new Date(now.getFullYear() - i, 0, 1)
+        const yearStart = startOfLocalYear(yearRef)
+        const yearEnd = endOfLocalYear(yearRef)
         const periodOrders = getOrdersInRange(yearStart, yearEnd)
         const revenue = periodOrders.reduce((sum, o) => sum + (o.total || 0), 0)
         data.push({
@@ -289,7 +373,7 @@ function SalesOverviewPageContent() {
     }
     
     return data
-  }, [orders, selectedPeriod])
+  }, [getOrdersInRange, selectedPeriod])
 
   // Sales channel breakdown (Website / Etsy / eBay / Amazon) — ops order totals
   const platformAnalysis = useMemo(() => aggregateSalesByPlatform(orders), [orders])
@@ -422,13 +506,28 @@ function SalesOverviewPageContent() {
     data.push([T.thisMonth, `$${realTimeStats.thisMonth.revenue.toFixed(2)}`, realTimeStats.thisMonth.orders])
     data.push([T.thisYear, `$${realTimeStats.thisYear.revenue.toFixed(2)}`, realTimeStats.thisYear.orders])
     data.push([])
+
+    data.push([T.moneyBreakdown])
+    data.push([T.selectPeriod, moneyPeriodLabel])
+    data.push([T.line, T.amount])
+    data.push([T.merchandiseSales, `$${moneyBreakdown.merchandise.toFixed(2)}`])
+    data.push([T.discounts, formatDiscountAmount(moneyBreakdown.discounts)])
+    data.push([T.shippingCharged, `$${moneyBreakdown.shippingCharged.toFixed(2)}`])
+    data.push([T.paymentFeesCharged, `$${moneyBreakdown.paymentFeesCharged.toFixed(2)}`])
+    data.push([T.customerPaid, `$${moneyBreakdown.customerPaid.toFixed(2)}`])
+    if (!moneyBreakdown.reconciles) {
+      data.push(['Does not reconcile', `$${moneyBreakdown.difference.toFixed(2)}`])
+    }
+    data.push([])
     
     // Platform Analysis
     data.push([T.platformAnalysis])
-    data.push([T.platform, T.sales, T.orders, T.averageOrderValue, T.share])
+    data.push([T.platform, T.merchandise, T.shippingCharged, T.customerPaid, T.orders, T.averageOrderValue, T.share])
     platformAnalysis.forEach((p) => {
       data.push([
         p.label,
+        `$${p.merchandise.toFixed(2)}`,
+        `$${p.shippingCharged.toFixed(2)}`,
         `$${p.revenue.toFixed(2)}`,
         p.orders,
         `$${p.avgOrderValue.toFixed(2)}`,
@@ -439,7 +538,7 @@ function SalesOverviewPageContent() {
 
     // Product Analysis
     data.push([T.productAnalysis])
-    data.push([T.product, T.sales, T.quantity, T.avgPrice])
+    data.push([T.product, T.merchandiseSales, T.quantity, T.avgPrice])
     productAnalysis.forEach(p => {
       data.push([p.name, `$${p.revenue.toFixed(2)}`, p.quantity, `$${p.avgPrice.toFixed(2)}`])
     })
@@ -447,7 +546,7 @@ function SalesOverviewPageContent() {
     
     // Category Analysis
     data.push([T.categoryAnalysis])
-    data.push([T.category, T.sales, T.quantity, T.orders])
+    data.push([T.category, T.merchandiseSales, T.quantity, T.lines])
     categoryAnalysis.forEach(c => {
       data.push([c.category, `$${c.revenue.toFixed(2)}`, c.quantity, c.orders])
     })
@@ -455,7 +554,7 @@ function SalesOverviewPageContent() {
     
     // VIP Analysis
     data.push([T.vipAnalysis])
-    data.push([T.vipGrade, T.sales, T.orders, T.customers])
+    data.push([T.vipGrade, T.customerPaid, T.orders, T.customers])
     vipAnalysis.forEach(v => {
       data.push([v.grade, `$${v.revenue.toFixed(2)}`, v.orders, v.customers])
     })
@@ -477,30 +576,42 @@ function SalesOverviewPageContent() {
       <h1>${T.reportTitle}</h1>
       <h2>${T.realTimeStats}</h2>
       <table>
-        <tr><th>Period</th><th>Revenue</th><th>Orders</th><th>Growth</th></tr>
+        <tr><th>Period</th><th>${T.customerPaid}</th><th>Orders</th><th>Growth</th></tr>
         <tr><td>${T.today}</td><td>$${realTimeStats.today.revenue.toFixed(2)}</td><td>${realTimeStats.today.orders}</td><td>${realTimeStats.today.growth.toFixed(1)}%</td></tr>
         <tr><td>${T.thisWeek}</td><td>$${realTimeStats.thisWeek.revenue.toFixed(2)}</td><td>${realTimeStats.thisWeek.orders}</td><td>${realTimeStats.thisWeek.growth.toFixed(1)}%</td></tr>
         <tr><td>${T.thisMonth}</td><td>$${realTimeStats.thisMonth.revenue.toFixed(2)}</td><td>${realTimeStats.thisMonth.orders}</td><td>${realTimeStats.thisMonth.growth.toFixed(1)}%</td></tr>
         <tr><td>${T.thisYear}</td><td>$${realTimeStats.thisYear.revenue.toFixed(2)}</td><td>${realTimeStats.thisYear.orders}</td><td>${realTimeStats.thisYear.growth.toFixed(1)}%</td></tr>
       </table>
+      <h2>${T.moneyBreakdown} (${moneyPeriodLabel})</h2>
+      <p>Customer paid = merchandise − discounts + shipping + payment fees. Bank deposits may be lower after Stripe or marketplace fees.</p>
+      <table>
+        <tr><th>${T.line}</th><th>${T.amount}</th></tr>
+        <tr><td>${T.merchandiseSales}</td><td>$${moneyBreakdown.merchandise.toFixed(2)}</td></tr>
+        <tr><td>${T.discounts}</td><td>${formatDiscountAmount(moneyBreakdown.discounts)}</td></tr>
+        <tr><td>${T.shippingCharged}</td><td>$${moneyBreakdown.shippingCharged.toFixed(2)}</td></tr>
+        <tr><td>${T.paymentFeesCharged}</td><td>$${moneyBreakdown.paymentFeesCharged.toFixed(2)}</td></tr>
+        <tr><td>${T.customerPaid}</td><td>$${moneyBreakdown.customerPaid.toFixed(2)}</td></tr>
+      </table>
+      ${moneyBreakdown.reconciles ? '' : `<p>Does not reconcile. Difference $${moneyBreakdown.difference.toFixed(2)}.</p>`}
       <h2>${T.platformAnalysis}</h2>
       <table>
-        <tr><th>${T.platform}</th><th>${T.sales}</th><th>${T.orders}</th><th>${T.averageOrderValue}</th><th>${T.share}</th></tr>
-        ${platformAnalysis.map((p) => `<tr><td>${p.label}</td><td>$${p.revenue.toFixed(2)}</td><td>${p.orders}</td><td>$${p.avgOrderValue.toFixed(2)}</td><td>${p.sharePct.toFixed(1)}%</td></tr>`).join('')}
+        <tr><th>${T.platform}</th><th>${T.merchandise}</th><th>${T.shippingCharged}</th><th>${T.customerPaid}</th><th>${T.orders}</th><th>${T.averageOrderValue}</th><th>${T.share}</th></tr>
+        ${platformAnalysis.map((p) => `<tr><td>${p.label}</td><td>$${p.merchandise.toFixed(2)}</td><td>$${p.shippingCharged.toFixed(2)}</td><td>$${p.revenue.toFixed(2)}</td><td>${p.orders}</td><td>$${p.avgOrderValue.toFixed(2)}</td><td>${p.sharePct.toFixed(1)}%</td></tr>`).join('')}
       </table>
       <h2>${T.productAnalysis}</h2>
       <table>
-        <tr><th>${T.product}</th><th>${T.sales}</th><th>${T.quantity}</th><th>${T.avgPrice}</th></tr>
+        <tr><th>${T.product}</th><th>${T.merchandiseSales}</th><th>${T.quantity}</th><th>${T.avgPrice}</th></tr>
         ${productAnalysis.map(p => `<tr><td>${p.name}</td><td>$${p.revenue.toFixed(2)}</td><td>${p.quantity}</td><td>$${p.avgPrice.toFixed(2)}</td></tr>`).join('')}
       </table>
       <h2>${T.categoryAnalysis}</h2>
+      <p>Product sales only. Shipping is in Money breakdown.</p>
       <table>
-        <tr><th>${T.category}</th><th>${T.sales}</th><th>${T.quantity}</th><th>${T.orders}</th></tr>
+        <tr><th>${T.category}</th><th>${T.merchandiseSales}</th><th>${T.quantity}</th><th>${T.lines}</th></tr>
         ${categoryAnalysis.map(c => `<tr><td>${c.category}</td><td>$${c.revenue.toFixed(2)}</td><td>${c.quantity}</td><td>${c.orders}</td></tr>`).join('')}
       </table>
       <h2>${T.vipAnalysis}</h2>
       <table>
-        <tr><th>${T.vipGrade}</th><th>${T.sales}</th><th>${T.orders}</th><th>${T.customers}</th></tr>
+        <tr><th>${T.vipGrade}</th><th>${T.customerPaid}</th><th>${T.orders}</th><th>${T.customers}</th></tr>
         ${vipAnalysis.map(v => `<tr><td>${v.grade}</td><td>$${v.revenue.toFixed(2)}</td><td>${v.orders}</td><td>${v.customers}</td></tr>`).join('')}
       </table>
     `
@@ -542,6 +653,7 @@ function SalesOverviewPageContent() {
                 <div className="bg-gradient-to-br from-red-50 to-red-100 rounded-lg p-4 border border-red-200">
                   <div className="text-sm text-red-700 font-medium mb-2">{T.today}</div>
                   <div className="text-2xl font-bold text-red-900">${realTimeStats.today.revenue.toFixed(2)}</div>
+                  <div className="text-xs text-red-600">Customer paid · includes shipping</div>
                   <div className="text-sm text-red-600 mt-1">{realTimeStats.today.orders} {T.orders}</div>
                   <div className={`text-xs mt-2 ${realTimeStats.today.growth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                     {realTimeStats.today.growth >= 0 ? '↑' : '↓'} {Math.abs(realTimeStats.today.growth).toFixed(1)}% vs {T.yesterday}
@@ -552,6 +664,7 @@ function SalesOverviewPageContent() {
                 <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-4 border border-blue-200">
                   <div className="text-sm text-blue-700 font-medium mb-2">{T.thisWeek}</div>
                   <div className="text-2xl font-bold text-blue-900">${realTimeStats.thisWeek.revenue.toFixed(2)}</div>
+                  <div className="text-xs text-blue-600">Customer paid · includes shipping</div>
                   <div className="text-sm text-blue-600 mt-1">{realTimeStats.thisWeek.orders} {T.orders}</div>
                   <div className={`text-xs mt-2 ${realTimeStats.thisWeek.growth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                     {realTimeStats.thisWeek.growth >= 0 ? '↑' : '↓'} {Math.abs(realTimeStats.thisWeek.growth).toFixed(1)}% vs {T.lastWeek}
@@ -562,6 +675,7 @@ function SalesOverviewPageContent() {
                 <div className="bg-gradient-to-br from-green-50 to-green-100 rounded-lg p-4 border border-green-200">
                   <div className="text-sm text-green-700 font-medium mb-2">{T.thisMonth}</div>
                   <div className="text-2xl font-bold text-green-900">${realTimeStats.thisMonth.revenue.toFixed(2)}</div>
+                  <div className="text-xs text-green-600">Customer paid · includes shipping</div>
                   <div className="text-sm text-green-600 mt-1">{realTimeStats.thisMonth.orders} {T.orders}</div>
                   <div className={`text-xs mt-2 ${realTimeStats.thisMonth.growth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                     {realTimeStats.thisMonth.growth >= 0 ? '↑' : '↓'} {Math.abs(realTimeStats.thisMonth.growth).toFixed(1)}% vs {T.lastMonth}
@@ -572,12 +686,98 @@ function SalesOverviewPageContent() {
                 <div className="bg-gradient-to-br from-purple-50 to-purple-100 rounded-lg p-4 border border-purple-200">
                   <div className="text-sm text-purple-700 font-medium mb-2">{T.thisYear}</div>
                   <div className="text-2xl font-bold text-purple-900">${realTimeStats.thisYear.revenue.toFixed(2)}</div>
+                  <div className="text-xs text-purple-600">Customer paid · includes shipping</div>
                   <div className="text-sm text-purple-600 mt-1">{realTimeStats.thisYear.orders} {T.orders}</div>
                   <div className={`text-xs mt-2 ${realTimeStats.thisYear.growth >= 0 ? 'text-green-600' : 'text-red-600'}`}>
                     {realTimeStats.thisYear.growth >= 0 ? '↑' : '↓'} {Math.abs(realTimeStats.thisYear.growth).toFixed(1)}% vs {T.lastYear}
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* Money breakdown */}
+            <div className="bg-white shadow rounded-lg p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                <h3 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+                  <DollarSign className="w-5 h-5 text-indigo-600" />
+                  {T.moneyBreakdown}
+                </h3>
+                <div className="flex flex-nowrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setMoneyPeriod('today')}
+                    className={`px-3 py-1 rounded whitespace-nowrap ${moneyPeriod === 'today' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  >
+                    {T.today}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMoneyPeriod('thisWeek')}
+                    className={`px-3 py-1 rounded whitespace-nowrap ${moneyPeriod === 'thisWeek' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  >
+                    {T.thisWeek}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMoneyPeriod('thisMonth')}
+                    className={`px-3 py-1 rounded whitespace-nowrap ${moneyPeriod === 'thisMonth' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  >
+                    {T.thisMonth}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMoneyPeriod('thisYear')}
+                    className={`px-3 py-1 rounded whitespace-nowrap ${moneyPeriod === 'thisYear' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  >
+                    {T.thisYear}
+                  </button>
+                </div>
+              </div>
+              <p className="text-sm text-gray-500 mb-6">
+                Customer paid = merchandise − discounts + shipping + payment fees. Bank deposits may be
+                lower after Stripe or marketplace fees.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.line}</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.amount}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-200">
+                    <tr>
+                      <td className="px-6 py-4 text-sm font-medium text-gray-900">{T.merchandiseSales}</td>
+                      <td className="px-6 py-4 text-sm text-gray-900">${moneyBreakdown.merchandise.toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-6 py-4 text-sm font-medium text-gray-900">{T.discounts}</td>
+                      <td className="px-6 py-4 text-sm text-gray-900">{formatDiscountAmount(moneyBreakdown.discounts)}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-6 py-4 text-sm font-medium text-gray-900">{T.shippingCharged}</td>
+                      <td className="px-6 py-4 text-sm text-gray-900">${moneyBreakdown.shippingCharged.toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                      <td className="px-6 py-4 text-sm font-medium text-gray-900">{T.paymentFeesCharged}</td>
+                      <td className="px-6 py-4 text-sm text-gray-900">${moneyBreakdown.paymentFeesCharged.toFixed(2)}</td>
+                    </tr>
+                    <tr className="bg-indigo-50">
+                      <td className="px-6 py-4 text-sm font-semibold text-indigo-900">{T.customerPaid}</td>
+                      <td className="px-6 py-4 text-sm font-semibold text-indigo-900">${moneyBreakdown.customerPaid.toFixed(2)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              {moneyBreakdown.reconciles ? (
+                <p className="text-sm text-gray-500 mt-4">
+                  Customer paid matches merchandise − discounts + shipping + payment fees for {moneyPeriodLabel.toLowerCase()}.
+                </p>
+              ) : (
+                <p className="text-sm text-amber-700 mt-4">
+                  Does not reconcile. Difference ${moneyBreakdown.difference.toFixed(2)}.
+                </p>
+              )}
             </div>
 
             {/* Revenue Chart */}
@@ -614,6 +814,7 @@ function SalesOverviewPageContent() {
                   </button>
                 </div>
               </div>
+              <p className="text-sm text-gray-500 mb-6">Customer paid totals, including shipping.</p>
               
               {chartData.length > 0 ? (
                 <SafeResponsiveChart height={300}>
@@ -634,7 +835,7 @@ function SalesOverviewPageContent() {
                       }
                     />
                     <Legend />
-                    <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} name={T.revenue} />
+                    <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} name={T.customerPaid} />
                   </LineChart>
                 </SafeResponsiveChart>
               ) : (
@@ -649,8 +850,7 @@ function SalesOverviewPageContent() {
                 {T.platformAnalysis}
               </h3>
               <p className="text-sm text-gray-500 mb-6">
-                Order ledger totals by sales channel (Website / Etsy / eBay / Amazon). Marketplace figures are
-                ops gross recorded on orders — company bank deposits may be net of platform fees.
+                Marketplace figures are customer-paid order totals. Company bank deposits may be net of platform fees.
               </p>
               {platformAnalysis.some((r) => r.orders > 0) ? (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -659,7 +859,9 @@ function SalesOverviewPageContent() {
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.platform}</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.sales}</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.merchandise}</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.shippingCharged}</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.customerPaid}</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.orders}</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.averageOrderValue}</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.share}</th>
@@ -669,6 +871,8 @@ function SalesOverviewPageContent() {
                         {platformAnalysis.map((p) => (
                           <tr key={p.platform}>
                             <td className="px-6 py-4 text-sm font-medium text-gray-900">{p.label}</td>
+                            <td className="px-6 py-4 text-sm text-gray-900">${p.merchandise.toFixed(2)}</td>
+                            <td className="px-6 py-4 text-sm text-gray-900">${p.shippingCharged.toFixed(2)}</td>
                             <td className="px-6 py-4 text-sm text-gray-900">${p.revenue.toFixed(2)}</td>
                             <td className="px-6 py-4 text-sm text-gray-600">{p.orders}</td>
                             <td className="px-6 py-4 text-sm text-gray-600">${p.avgOrderValue.toFixed(2)}</td>
@@ -716,17 +920,18 @@ function SalesOverviewPageContent() {
 
             {/* Product Analysis */}
             <div className="bg-white shadow rounded-lg p-6">
-              <h3 className="text-xl font-semibold text-gray-900 mb-6 flex items-center gap-2">
+              <h3 className="text-xl font-semibold text-gray-900 mb-2 flex items-center gap-2">
                 <Package className="w-5 h-5 text-green-600" />
                 {T.productAnalysis}
               </h3>
+              <p className="text-sm text-gray-500 mb-6">Product sales only. Shipping is in Money breakdown.</p>
               {productAnalysis.length > 0 ? (
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-gray-50">
                       <tr>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.product}</th>
-                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.sales}</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.merchandiseSales}</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.quantity}</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.avgPrice}</th>
                       </tr>
@@ -750,10 +955,11 @@ function SalesOverviewPageContent() {
 
             {/* Category Analysis */}
             <div className="bg-white shadow rounded-lg p-6">
-              <h3 className="text-xl font-semibold text-gray-900 mb-6 flex items-center gap-2">
+              <h3 className="text-xl font-semibold text-gray-900 mb-2 flex items-center gap-2">
                 <Tag className="w-5 h-5 text-purple-600" />
                 {T.categoryAnalysis}
               </h3>
+              <p className="text-sm text-gray-500 mb-6">Product sales only. Shipping is in Money breakdown.</p>
               {categoryAnalysis.length > 0 ? (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   <div className="overflow-x-auto">
@@ -761,8 +967,9 @@ function SalesOverviewPageContent() {
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.category}</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.sales}</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.merchandiseSales}</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.quantity}</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.lines}</th>
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-gray-200">
@@ -771,6 +978,7 @@ function SalesOverviewPageContent() {
                             <td className="px-6 py-4 text-sm font-medium text-gray-900">{c.category}</td>
                             <td className="px-6 py-4 text-sm text-gray-900">${c.revenue.toFixed(2)}</td>
                             <td className="px-6 py-4 text-sm text-gray-600">{c.quantity}</td>
+                            <td className="px-6 py-4 text-sm text-gray-600">{c.orders}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -822,7 +1030,7 @@ function SalesOverviewPageContent() {
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.vipGrade}</th>
-                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.sales}</th>
+                          <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.customerPaid}</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.orders}</th>
                           <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{T.customers}</th>
                         </tr>
@@ -851,7 +1059,7 @@ function SalesOverviewPageContent() {
                       }
                     />
                         <Legend />
-                        <Bar dataKey="revenue" fill="#3b82f6" name={T.sales} />
+                        <Bar dataKey="revenue" fill="#3b82f6" name={T.customerPaid} />
                       </BarChart>
                     </SafeResponsiveChart>
                   </div>

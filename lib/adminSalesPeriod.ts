@@ -20,6 +20,31 @@ const SHORT_MONTHS = [
 
 export const ADMIN_SALES_WEEK_COUNT = 12
 
+export function startOfLocalDay(ref: Date): Date {
+  return new Date(ref.getFullYear(), ref.getMonth(), ref.getDate())
+}
+
+/** Inclusive end of the local calendar day so evening orders stay in Today / This Month / This Year. */
+export function endOfLocalDay(ref: Date): Date {
+  return new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), 23, 59, 59, 999)
+}
+
+export function startOfLocalMonth(ref: Date): Date {
+  return new Date(ref.getFullYear(), ref.getMonth(), 1)
+}
+
+export function endOfLocalMonth(ref: Date): Date {
+  return endOfLocalDay(new Date(ref.getFullYear(), ref.getMonth() + 1, 0))
+}
+
+export function startOfLocalYear(ref: Date): Date {
+  return new Date(ref.getFullYear(), 0, 1)
+}
+
+export function endOfLocalYear(ref: Date): Date {
+  return endOfLocalDay(new Date(ref.getFullYear(), 11, 31))
+}
+
 export function startOfSundayWeek(ref: Date): Date {
   const start = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - ref.getDay())
   start.setHours(0, 0, 0, 0)
