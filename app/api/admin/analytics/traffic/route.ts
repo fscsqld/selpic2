@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 
-import { listSydneyDaysInclusive, toSydneyDay } from '@/lib/analytics/sydney-day'
+import { listInternalVisitorIds } from '@/lib/analytics/internalVisitorsStore'
+import { toSydneyDay, listSydneyDaysInclusive } from '@/lib/analytics/sydney-day'
+import { buildTrafficMetrics, type TrafficPageviewRow } from '@/lib/analytics/trafficMetrics'
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import {
   adminPermissionDeniedOkEnvelope,
@@ -15,6 +17,11 @@ function defaultRange(daysBack: number): { from: string; to: string } {
   const fromNoon = new Date(todayNoon.getTime() - (Math.max(1, daysBack) - 1) * 24 * 60 * 60 * 1000)
   const from = toSydneyDay(fromNoon) || to
   return { from, to }
+}
+
+function missingColumn(message: string): boolean {
+  const msg = message.toLowerCase()
+  return msg.includes('is_internal') || msg.includes('schema cache') || msg.includes('does not exist')
 }
 
 export async function GET(req: Request) {
@@ -43,15 +50,35 @@ export async function GET(req: Request) {
 
   try {
     const admin = getSupabaseAdmin()
-    const { data, error } = await admin
+    let columnReady = true
+    const withInternal = await admin
       .from('site_pageviews')
-      .select('day,visitor_id,path')
+      .select('day,visitor_id,path,is_internal')
       .gte('day', from)
       .lte('day', to)
       .limit(50_000)
 
-    if (error) {
-      const msg = error.message || ''
+    let rows: TrafficPageviewRow[] = Array.isArray(withInternal.data)
+      ? (withInternal.data as TrafficPageviewRow[])
+      : []
+    let queryError = withInternal.error
+
+    if (queryError && missingColumn(queryError.message || '')) {
+      columnReady = false
+      const withoutInternal = await admin
+        .from('site_pageviews')
+        .select('day,visitor_id,path')
+        .gte('day', from)
+        .lte('day', to)
+        .limit(50_000)
+      queryError = withoutInternal.error
+      rows = Array.isArray(withoutInternal.data)
+        ? (withoutInternal.data as TrafficPageviewRow[])
+        : []
+    }
+
+    if (queryError) {
+      const msg = queryError.message || ''
       if (msg.includes('does not exist') || msg.includes('schema cache')) {
         return NextResponse.json(
           {
@@ -68,51 +95,42 @@ export async function GET(req: Request) {
       )
     }
 
-    const rows = Array.isArray(data) ? data : []
-    const byDay = new Map<string, { pageviews: number; visitors: Set<string> }>()
-    for (const day of listSydneyDaysInclusive(from, to)) {
-      byDay.set(day, { pageviews: 0, visitors: new Set() })
-    }
-
-    for (const row of rows) {
-      const day = typeof row.day === 'string' ? row.day.slice(0, 10) : ''
-      if (!day || !byDay.has(day)) {
-        if (day && DAY_RE.test(day)) {
-          byDay.set(day, { pageviews: 0, visitors: new Set() })
-        } else {
-          continue
-        }
-      }
-      const bucket = byDay.get(day)!
-      bucket.pageviews += 1
-      if (typeof row.visitor_id === 'string' && row.visitor_id) {
-        bucket.visitors.add(row.visitor_id)
-      }
-    }
-
-    const daily = Array.from(byDay.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([day, bucket]) => ({
-        day,
-        pageviews: bucket.pageviews,
-        uniqueVisitors: bucket.visitors.size,
-      }))
+    const internal = await listInternalVisitorIds()
+    const days = listSydneyDaysInclusive(from, to)
+    const metrics = buildTrafficMetrics(rows, days, internal.ids)
 
     const today = toSydneyDay(new Date())
-    const todayRow = daily.find((d) => d.day === today)
+    const todayRow = metrics.daily.find((d) => d.day === today)
     const yesterdayDate = new Date(`${today}T12:00:00.000Z`)
     yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1)
     const yesterday = toSydneyDay(yesterdayDate)
-    const yesterdayRow = daily.find((d) => d.day === yesterday)
+    const yesterdayRow = metrics.daily.find((d) => d.day === yesterday)
+
+    const emptyDay = (day: string) => ({
+      day,
+      pageviews: 0,
+      uniqueVisitors: 0,
+      shopVisitors: 0,
+      internalVisitors: 0,
+    })
 
     return NextResponse.json({
       ok: true,
       timezone: 'Australia/Sydney',
       from,
       to,
-      today: todayRow || { day: today, pageviews: 0, uniqueVisitors: 0 },
-      yesterday: yesterdayRow || { day: yesterday, pageviews: 0, uniqueVisitors: 0 },
-      daily,
+      today: todayRow || emptyDay(today),
+      yesterday: yesterdayRow || emptyDay(yesterday),
+      daily: metrics.daily,
+      period: metrics.period,
+      setup: {
+        internalTableReady: internal.tableReady,
+        internalColumnReady: columnReady,
+        details:
+          internal.tableReady && columnReady
+            ? undefined
+            : 'Run docs/site-pageviews-supabase.sql in the Supabase SQL editor to enable internal visitor exclusion.',
+      },
     })
   } catch (e) {
     console.error('[admin/analytics/traffic]', e)

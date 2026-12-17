@@ -256,23 +256,46 @@ export async function loadPerformanceCoachInputs(): Promise<PerformanceCoachInpu
   const visitorsPriorAll = new Set<string>()
 
   try {
-    const { data: pvRows } = await admin
+    const { listInternalVisitorIds } = await import('@/lib/analytics/internalVisitorsStore')
+    const internal = await listInternalVisitorIds().catch(() => ({
+      ids: new Set<string>(),
+      records: [],
+      tableReady: false,
+    }))
+    const withInternal = await admin
       .from('site_pageviews')
-      .select('day,visitor_id')
+      .select('day,visitor_id,is_internal')
       .gte('day', fromDay)
       .lte('day', today)
       .limit(50_000)
+    let pvRows: Array<{ day?: unknown; visitor_id?: unknown; is_internal?: unknown }> =
+      Array.isArray(withInternal.data) ? withInternal.data : []
+    if (withInternal.error && /is_internal|schema cache/i.test(withInternal.error.message || '')) {
+      const withoutInternal = await admin
+        .from('site_pageviews')
+        .select('day,visitor_id')
+        .gte('day', fromDay)
+        .lte('day', today)
+        .limit(50_000)
+      pvRows = Array.isArray(withoutInternal.data) ? withoutInternal.data : []
+    }
+    const flaggedInternal = new Set<string>()
+    for (const row of pvRows) {
+      const vid = typeof row.visitor_id === 'string' ? row.visitor_id : ''
+      if (vid && row.is_internal === true) flaggedInternal.add(vid)
+    }
 
-    for (const row of pvRows || []) {
+    for (const row of pvRows) {
       const day = typeof row.day === 'string' ? row.day.slice(0, 10) : ''
       if (!day) continue
+      const vid = typeof row.visitor_id === 'string' ? row.visitor_id : ''
+      const skipVisitor = Boolean(vid && (internal.ids.has(vid) || flaggedInternal.has(vid)))
+      if (skipVisitor) continue
       if (recent7Days.includes(day)) {
         inputs.trafficRecent7.pageviews += 1
-        const vid = typeof row.visitor_id === 'string' ? row.visitor_id : ''
         if (vid) visitorsRecentAll.add(vid)
       } else if (prior7Days.includes(day)) {
         inputs.trafficPrior7.pageviews += 1
-        const vid = typeof row.visitor_id === 'string' ? row.visitor_id : ''
         if (vid) visitorsPriorAll.add(vid)
       }
     }

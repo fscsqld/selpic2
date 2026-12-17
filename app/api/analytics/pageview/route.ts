@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 
+import { isMarkedInternalVisitor } from '@/lib/analytics/internalVisitorsStore'
 import { toSydneyDay } from '@/lib/analytics/sydney-day'
+import { isInternalTrafficUserAgent } from '@/lib/analytics/trafficMetrics'
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 
 const RATE_WINDOW_MS = 10 * 60 * 1000
@@ -106,12 +108,25 @@ export async function POST(req: Request) {
     }
 
     const admin = getSupabaseAdmin()
-    const { error } = await admin.from('site_pageviews').insert({
+    const isInternal =
+      isInternalTrafficUserAgent(ua) || (await isMarkedInternalVisitor(visitorId))
+    const payload = {
       visitor_id: visitorId,
       day,
       path,
       referrer,
-    })
+      is_internal: isInternal,
+    }
+    let { error } = await admin.from('site_pageviews').insert(payload)
+    if (error && /is_internal|schema cache/i.test(error.message || '')) {
+      const retry = await admin.from('site_pageviews').insert({
+        visitor_id: visitorId,
+        day,
+        path,
+        referrer,
+      })
+      error = retry.error
+    }
 
     if (error) {
       const msg = error.message || ''

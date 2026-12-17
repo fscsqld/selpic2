@@ -37,6 +37,8 @@ export const DASHBOARD_IMPORTANT_ACTIONS = [
   'agent_inbound_draft_sent',
   'agent_community_draft_published',
   'agent_site_review_completed',
+  'traffic_internal_visitor_marked',
+  'traffic_internal_visitor_unmarked',
 ] as const satisfies ReadonlyArray<ActivityLog['action']>
 
 export type DashboardImportantAction = (typeof DASHBOARD_IMPORTANT_ACTIONS)[number]
@@ -147,6 +149,10 @@ export function formatImportantActivityTitle(log: ActivityLog): string {
       return 'Agent community draft published'
     case 'agent_site_review_completed':
       return 'Agent Site Review completed'
+    case 'traffic_internal_visitor_marked':
+      return 'Internal traffic browser marked'
+    case 'traffic_internal_visitor_unmarked':
+      return 'Internal traffic browser unmarked'
     default:
       return 'Admin activity'
   }
@@ -215,6 +221,8 @@ export function importantActivityTone(action: ActivityLog['action']): DashboardA
     case 'fundraising_agent_collect_run':
     case 'fundraising_agent_reply_handled':
     case 'agent_inbound_draft_sent':
+    case 'traffic_internal_visitor_marked':
+    case 'traffic_internal_visitor_unmarked':
       return 'warning'
     case 'agent_community_draft_published':
       return 'success'

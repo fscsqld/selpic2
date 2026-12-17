@@ -56,6 +56,8 @@ export type ActivityLogAction =
   | 'agent_site_review_completed'
   | 'agent_site_review_finding_status'
   | 'agent_site_review_finding_rechecked'
+  | 'traffic_internal_visitor_marked'
+  | 'traffic_internal_visitor_unmarked'
 
 export interface ActivityLog {
   id: string
@@ -143,6 +145,8 @@ export const SUPER_ADMIN_AUDIT_ACTIONS = [
   'agent_site_review_completed',
   'agent_site_review_finding_status',
   'agent_site_review_finding_rechecked',
+  'traffic_internal_visitor_marked',
+  'traffic_internal_visitor_unmarked',
 ] as const satisfies ReadonlyArray<ActivityLogAction>
 
 const KNOWN_ACTIONS = new Set<string>(SUPER_ADMIN_AUDIT_ACTIONS)

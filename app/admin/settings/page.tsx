@@ -4953,6 +4953,8 @@ function ActivityLogView() {
     agent_site_review_completed: 'bg-indigo-100 text-indigo-800',
     agent_site_review_finding_status: 'bg-indigo-50 text-indigo-800',
     agent_site_review_finding_rechecked: 'bg-violet-100 text-violet-800',
+    traffic_internal_visitor_marked: 'bg-amber-100 text-amber-800',
+    traffic_internal_visitor_unmarked: 'bg-amber-100 text-amber-800',
   }
 
   return (
@@ -5051,6 +5053,8 @@ function ActivityLogView() {
             <option value="agent_site_review_completed">Agent Site Review</option>
             <option value="agent_site_review_finding_status">Agent Site Review Status</option>
             <option value="agent_site_review_finding_rechecked">Agent Site Review Re-check</option>
+            <option value="traffic_internal_visitor_marked">Traffic Internal Marked</option>
+            <option value="traffic_internal_visitor_unmarked">Traffic Internal Unmarked</option>
           </select>
         </div>
         <div className="flex items-end gap-2">
