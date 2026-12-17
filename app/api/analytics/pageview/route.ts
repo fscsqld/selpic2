@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { sanitizeReferrer, sanitizeUtmValue } from '@/lib/analytics/attribution'
 import { isMarkedInternalVisitor } from '@/lib/analytics/internalVisitorsStore'
 import { toSydneyDay } from '@/lib/analytics/sydney-day'
 import { isInternalTrafficUserAgent } from '@/lib/analytics/trafficMetrics'
@@ -90,13 +91,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'INVALID_PATH' }, { status: 400 })
     }
 
-    let referrer: string | null = null
-    if (typeof body === 'object' && body !== null && 'referrer' in body) {
-      const r = String((body as { referrer?: unknown }).referrer || '').trim()
-      if (r && r.length <= 500 && /^https?:\/\//i.test(r)) {
-        referrer = r.slice(0, 500)
-      }
-    }
+    const bodyObj = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {}
+    const referrer = sanitizeReferrer(bodyObj.referrer) || null
+    const utmSource = sanitizeUtmValue(bodyObj.utmSource) || null
+    const utmMedium = sanitizeUtmValue(bodyObj.utmMedium) || null
+    const utmCampaign = sanitizeUtmValue(bodyObj.utmCampaign) || null
+    const utmContent = sanitizeUtmValue(bodyObj.utmContent) || null
+    const utmTerm = sanitizeUtmValue(bodyObj.utmTerm) || null
+    const landingPath = normalizePath(bodyObj.landingPath)
 
     if (!isSupabaseConfigured()) {
       return NextResponse.json({ ok: true, skipped: 'supabase_not_configured' })
@@ -116,8 +118,24 @@ export async function POST(req: Request) {
       path,
       referrer,
       is_internal: isInternal,
+      utm_source: utmSource,
+      utm_medium: utmMedium,
+      utm_campaign: utmCampaign,
+      utm_content: utmContent,
+      utm_term: utmTerm,
+      landing_path: landingPath,
     }
     let { error } = await admin.from('site_pageviews').insert(payload)
+    if (error && /utm_|landing_path|schema cache/i.test(error.message || '')) {
+      const withoutUtm = await admin.from('site_pageviews').insert({
+        visitor_id: visitorId,
+        day,
+        path,
+        referrer,
+        is_internal: isInternal,
+      })
+      error = withoutUtm.error
+    }
     if (error && /is_internal|schema cache/i.test(error.message || '')) {
       const retry = await admin.from('site_pageviews').insert({
         visitor_id: visitorId,

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
+import { captureAndGetFirstTouch, firstTouchPageviewFields } from '@/lib/analytics/firstTouch'
 import {
   getOrCreateVisitorId,
   isStorefrontPath,
@@ -24,10 +25,16 @@ export default function StorefrontPageViewTracker() {
     const visitorId = getOrCreateVisitorId()
     if (!visitorId) return
 
+    const touch = captureAndGetFirstTouch({
+      landingPath: pathname,
+      search: typeof window !== 'undefined' ? window.location.search : '',
+      referrer: typeof document !== 'undefined' ? document.referrer || '' : '',
+    })
+
     const body = {
       visitorId,
       path: pathname,
-      referrer: typeof document !== 'undefined' ? document.referrer || undefined : undefined,
+      ...firstTouchPageviewFields(touch),
     }
 
     const send = () => {

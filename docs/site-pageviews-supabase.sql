@@ -31,6 +31,18 @@ alter table public.site_pageviews
 create index if not exists site_pageviews_day_internal_idx
   on public.site_pageviews (day, is_internal);
 
+-- First-touch UTM / landing path for Admin Traffic sources.
+alter table public.site_pageviews
+  add column if not exists utm_source text,
+  add column if not exists utm_medium text,
+  add column if not exists utm_campaign text,
+  add column if not exists utm_content text,
+  add column if not exists utm_term text,
+  add column if not exists landing_path text;
+
+create index if not exists site_pageviews_day_utm_source_idx
+  on public.site_pageviews (day, utm_source);
+
 create table if not exists public.traffic_internal_visitors (
   visitor_id text primary key,
   note text,

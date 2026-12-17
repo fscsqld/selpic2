@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server'
 
 import { listInternalVisitorIds } from '@/lib/analytics/internalVisitorsStore'
 import { toSydneyDay, listSydneyDaysInclusive } from '@/lib/analytics/sydney-day'
-import { buildTrafficMetrics, type TrafficPageviewRow } from '@/lib/analytics/trafficMetrics'
+import {
+  buildTrafficMetrics,
+  buildTrafficSources,
+  type TrafficPageviewRow,
+} from '@/lib/analytics/trafficMetrics'
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import {
   adminPermissionDeniedOkEnvelope,
@@ -19,9 +23,22 @@ function defaultRange(daysBack: number): { from: string; to: string } {
   return { from, to }
 }
 
-function missingColumn(message: string): boolean {
+function missingInternalColumn(message: string): boolean {
+  return message.toLowerCase().includes('is_internal')
+}
+
+function missingAttributionColumn(message: string): boolean {
   const msg = message.toLowerCase()
-  return msg.includes('is_internal') || msg.includes('schema cache') || msg.includes('does not exist')
+  return (
+    msg.includes('utm_source') ||
+    msg.includes('utm_medium') ||
+    msg.includes('utm_campaign') ||
+    msg.includes('utm_content') ||
+    msg.includes('utm_term') ||
+    msg.includes('landing_path') ||
+    msg.includes('referrer') ||
+    msg.includes('created_at')
+  )
 }
 
 export async function GET(req: Request) {
@@ -51,23 +68,39 @@ export async function GET(req: Request) {
   try {
     const admin = getSupabaseAdmin()
     let columnReady = true
-    const withInternal = await admin
+    let attributionReady = true
+    const withAttribution = await admin
       .from('site_pageviews')
-      .select('day,visitor_id,path,is_internal')
+      .select(
+        'day,visitor_id,path,is_internal,referrer,created_at,utm_source,utm_medium,utm_campaign,utm_content,utm_term'
+      )
       .gte('day', from)
       .lte('day', to)
       .limit(50_000)
 
-    let rows: TrafficPageviewRow[] = Array.isArray(withInternal.data)
-      ? (withInternal.data as TrafficPageviewRow[])
+    let rows: TrafficPageviewRow[] = Array.isArray(withAttribution.data)
+      ? (withAttribution.data as TrafficPageviewRow[])
       : []
-    let queryError = withInternal.error
+    let queryError = withAttribution.error
 
-    if (queryError && missingColumn(queryError.message || '')) {
-      columnReady = false
+    if (queryError && missingAttributionColumn(queryError.message || '')) {
+      attributionReady = false
+      const withInternal = await admin
+        .from('site_pageviews')
+        .select('day,visitor_id,path,is_internal,referrer,created_at')
+        .gte('day', from)
+        .lte('day', to)
+        .limit(50_000)
+      queryError = withInternal.error
+      rows = Array.isArray(withInternal.data) ? (withInternal.data as TrafficPageviewRow[]) : []
+    }
+
+    if (queryError && (missingInternalColumn(queryError.message || '') || missingAttributionColumn(queryError.message || ''))) {
+      if (missingInternalColumn(queryError.message || '')) columnReady = false
+      if (missingAttributionColumn(queryError.message || '')) attributionReady = false
       const withoutInternal = await admin
         .from('site_pageviews')
-        .select('day,visitor_id,path')
+        .select('day,visitor_id,path,referrer,created_at')
         .gte('day', from)
         .lte('day', to)
         .limit(50_000)
@@ -75,6 +108,18 @@ export async function GET(req: Request) {
       rows = Array.isArray(withoutInternal.data)
         ? (withoutInternal.data as TrafficPageviewRow[])
         : []
+    }
+
+    if (queryError && /referrer|created_at|schema cache|does not exist/i.test(queryError.message || '')) {
+      attributionReady = false
+      const minimal = await admin
+        .from('site_pageviews')
+        .select(columnReady ? 'day,visitor_id,path,is_internal' : 'day,visitor_id,path')
+        .gte('day', from)
+        .lte('day', to)
+        .limit(50_000)
+      queryError = minimal.error
+      rows = Array.isArray(minimal.data) ? (minimal.data as TrafficPageviewRow[]) : []
     }
 
     if (queryError) {
@@ -98,6 +143,7 @@ export async function GET(req: Request) {
     const internal = await listInternalVisitorIds()
     const days = listSydneyDaysInclusive(from, to)
     const metrics = buildTrafficMetrics(rows, days, internal.ids)
+    const sources = buildTrafficSources(rows, internal.ids)
 
     const today = toSydneyDay(new Date())
     const todayRow = metrics.daily.find((d) => d.day === today)
@@ -123,13 +169,17 @@ export async function GET(req: Request) {
       yesterday: yesterdayRow || emptyDay(yesterday),
       daily: metrics.daily,
       period: metrics.period,
+      sources: sources.rows,
       setup: {
         internalTableReady: internal.tableReady,
         internalColumnReady: columnReady,
+        attributionColumnReady: attributionReady,
         details:
-          internal.tableReady && columnReady
+          internal.tableReady && columnReady && attributionReady
             ? undefined
-            : 'Run docs/site-pageviews-supabase.sql in the Supabase SQL editor to enable internal visitor exclusion.',
+            : !attributionReady
+              ? 'Run docs/site-pageviews-supabase.sql in the Supabase SQL editor to store UTM / traffic sources.'
+              : 'Run docs/site-pageviews-supabase.sql in the Supabase SQL editor to enable internal visitor exclusion.',
       },
     })
   } catch (e) {

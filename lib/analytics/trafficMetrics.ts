@@ -1,3 +1,10 @@
+import {
+  classifyTrafficSource,
+  isDirectSource,
+  sourceRowKey,
+  type ClassifiedSource,
+} from './attribution'
+
 export const TRAFFIC_VISITOR_RE = /^[a-zA-Z0-9_-]{8,64}$/
 
 export type TrafficPageviewRow = {
@@ -5,6 +12,13 @@ export type TrafficPageviewRow = {
   visitor_id?: string | null
   path?: string | null
   is_internal?: boolean | null
+  referrer?: string | null
+  utm_source?: string | null
+  utm_medium?: string | null
+  utm_campaign?: string | null
+  utm_content?: string | null
+  utm_term?: string | null
+  created_at?: string | null
 }
 
 export type DailyTrafficMetrics = {
@@ -188,4 +202,117 @@ export function conversionPct(orders: number, visitors: number): number {
 export function funnelRatePct(current: number, previous: number): number {
   if (!(previous > 0) || !(current >= 0)) return 0
   return Number(((current / previous) * 100).toFixed(1))
+}
+
+export type TrafficSourceMetricsRow = {
+  source: string
+  medium: string
+  campaign: string
+  shopVisitors: number
+  product: number
+  cart: number
+  checkout: number
+}
+
+export type TrafficSourceMetrics = {
+  rows: TrafficSourceMetricsRow[]
+  shopVisitors: number
+}
+
+function rowSortKey(row: TrafficPageviewRow): string {
+  const created = typeof row.created_at === 'string' ? row.created_at : ''
+  const day = normalizeDay(row.day)
+  return `${created || day}\t${day}`
+}
+
+function classifyRow(row: TrafficPageviewRow): ClassifiedSource {
+  return classifyTrafficSource({
+    utm_source: row.utm_source,
+    utm_medium: row.utm_medium,
+    utm_campaign: row.utm_campaign,
+    utm_content: row.utm_content,
+    utm_term: row.utm_term,
+    referrer: row.referrer,
+  })
+}
+
+function resolveVisitorSource(rows: TrafficPageviewRow[]): ClassifiedSource {
+  const ordered = [...rows].sort((a, b) => rowSortKey(a).localeCompare(rowSortKey(b)))
+  for (const row of ordered) {
+    const classified = classifyRow(row)
+    if (!isDirectSource(classified)) return classified
+  }
+  return { source: 'Direct', medium: '', campaign: '', content: '', term: '' }
+}
+
+/**
+ * First non-direct source in the selected period, one bucket per shop visitor.
+ * Source shop-visitor totals must equal period shop visitors.
+ */
+export function buildTrafficSources(
+  rows: TrafficPageviewRow[],
+  markedInternalIds: Iterable<string> = []
+): TrafficSourceMetrics {
+  const marked = new Set(
+    [...markedInternalIds].map((id) => String(id || '').trim()).filter((id) => TRAFFIC_VISITOR_RE.test(id))
+  )
+  const flaggedInternal = new Set<string>()
+  for (const row of rows) {
+    const id = normalizeVisitorId(row.visitor_id)
+    if (id && row.is_internal === true) flaggedInternal.add(id)
+  }
+  const isInternalVisitor = (id: string) => marked.has(id) || flaggedInternal.has(id)
+
+  const byVisitor = new Map<string, TrafficPageviewRow[]>()
+  for (const row of rows) {
+    const id = normalizeVisitorId(row.visitor_id)
+    if (!id || isInternalVisitor(id)) continue
+    const list = byVisitor.get(id) || []
+    list.push(row)
+    byVisitor.set(id, list)
+  }
+
+  const buckets = new Map<
+    string,
+    { classified: ClassifiedSource; shop: Set<string>; product: Set<string>; cart: Set<string>; checkout: Set<string> }
+  >()
+
+  for (const [id, visitorRows] of byVisitor) {
+    const classified = resolveVisitorSource(visitorRows)
+    const key = sourceRowKey(classified)
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        classified,
+        shop: new Set(),
+        product: new Set(),
+        cart: new Set(),
+        checkout: new Set(),
+      })
+    }
+    const bucket = buckets.get(key)!
+    bucket.shop.add(id)
+    for (const row of visitorRows) {
+      const path = normalizePath(row.path)
+      if (isProductInterestPath(path)) bucket.product.add(id)
+      if (isCartPath(path)) bucket.cart.add(id)
+      if (isCheckoutPath(path)) bucket.checkout.add(id)
+    }
+  }
+
+  const sourceRows = [...buckets.values()]
+    .map((bucket) => ({
+      source: bucket.classified.source,
+      medium: bucket.classified.medium,
+      campaign: bucket.classified.campaign,
+      shopVisitors: bucket.shop.size,
+      product: bucket.product.size,
+      cart: bucket.cart.size,
+      checkout: bucket.checkout.size,
+    }))
+    .sort((a, b) => b.shopVisitors - a.shopVisitors || a.source.localeCompare(b.source) || a.campaign.localeCompare(b.campaign))
+
+  return {
+    rows: sourceRows,
+    shopVisitors: byVisitor.size,
+  }
 }

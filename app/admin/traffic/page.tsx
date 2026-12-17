@@ -42,6 +42,16 @@ type TrafficFunnel = {
   checkout: number
 }
 
+type TrafficSourceRow = {
+  source: string
+  medium: string
+  campaign: string
+  shopVisitors: number
+  product: number
+  cart: number
+  checkout: number
+}
+
 type TrafficResponse = {
   ok: boolean
   timezone?: string
@@ -57,9 +67,11 @@ type TrafficResponse = {
     internalVisitors: number
     funnel: TrafficFunnel
   }
+  sources?: TrafficSourceRow[]
   setup?: {
     internalTableReady?: boolean
     internalColumnReady?: boolean
+    attributionColumnReady?: boolean
     details?: string
   }
   error?: string
@@ -80,6 +92,10 @@ function sydneyDayFromOrderIso(iso: string): string {
 function shopCount(row?: DailyTraffic | null): number {
   if (!row) return 0
   return typeof row.shopVisitors === 'number' ? row.shopVisitors : row.uniqueVisitors || 0
+}
+
+function dash(value?: string | null): string {
+  return value && value.trim() ? value : '—'
 }
 
 export default function AdminTrafficPage() {
@@ -230,6 +246,8 @@ function AdminTrafficPageContent() {
   const today = payload?.today
   const yesterday = payload?.yesterday
   const setupHint = payload?.setup?.details || internalNote
+  const sourceRows = payload?.sources || []
+  const sourceShopVisitors = sourceRows.reduce((sum, row) => sum + (row.shopVisitors || 0), 0)
 
   const markVisitor = async (visitorId: string, note: string) => {
     const id = visitorId.trim()
@@ -440,6 +458,67 @@ function AdminTrafficPageContent() {
           </div>
         </div>
 
+        <div className="bg-white rounded-xl border overflow-hidden">
+          <div className="px-4 py-3 border-b bg-gray-50">
+            <h2 className="text-sm font-semibold text-gray-900">Traffic sources</h2>
+            <p className="text-xs text-gray-500 mt-1">
+              First-touch source for shop visitors in this period. UTM wins over referrer.
+              Internal browsers are excluded. Orders are not split by source yet.
+            </p>
+          </div>
+          {sourceRows.length === 0 ? (
+            <div className="px-4 py-8 text-sm text-gray-500">No source data yet for this range.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead className="bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wide">
+                  <tr>
+                    <th className="px-4 py-2">Source</th>
+                    <th className="px-4 py-2">Medium</th>
+                    <th className="px-4 py-2">Campaign</th>
+                    <th className="px-4 py-2">Shop visitors</th>
+                    <th className="px-4 py-2">Product</th>
+                    <th className="px-4 py-2">Cart</th>
+                    <th className="px-4 py-2">Checkout</th>
+                    <th className="px-4 py-2">Product rate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sourceRows.map((row) => (
+                    <tr
+                      key={`${row.source}|${row.medium}|${row.campaign}`}
+                      className="border-t border-gray-100 hover:bg-gray-50/80"
+                    >
+                      <td className="px-4 py-2 font-medium text-gray-900">{dash(row.source)}</td>
+                      <td className="px-4 py-2 text-gray-700">{dash(row.medium)}</td>
+                      <td className="px-4 py-2 text-gray-700">{dash(row.campaign)}</td>
+                      <td className="px-4 py-2 text-indigo-700 font-semibold">{row.shopVisitors}</td>
+                      <td className="px-4 py-2 text-gray-700">{row.product}</td>
+                      <td className="px-4 py-2 text-gray-700">{row.cart}</td>
+                      <td className="px-4 py-2 text-gray-700">{row.checkout}</td>
+                      <td className="px-4 py-2 text-violet-700">
+                        {funnelRatePct(row.product, row.shopVisitors)}%
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="px-4 py-2 text-xs text-gray-500 border-t bg-gray-50">
+            Source shop visitors: {sourceShopVisitors}
+            {typeof payload?.period?.shopVisitors === 'number'
+              ? ` · Period shop visitors: ${payload.period.shopVisitors}`
+              : ''}
+            . Add UTM tags to ads and profile links, for example
+            {' '}
+            <code className="bg-gray-100 px-1 rounded">
+              ?utm_source=instagram&amp;utm_medium=social&amp;utm_campaign=bio
+            </code>
+            .
+          </p>
+        </div>
+
         <div className="bg-white rounded-xl border p-4 md:p-6 space-y-3">
           <h2 className="text-lg font-semibold text-gray-900">Internal browsers</h2>
           <p className="text-sm text-gray-600">
@@ -583,9 +662,10 @@ function AdminTrafficPageContent() {
         <p className="text-xs text-gray-500">
           Shop visitors use an anonymous browser ID (no name/email) after internal browsers are
           removed. Admin routes, bots, localhost, and Vercel preview hosts are excluded. Period
-          conversion uses distinct shop visitors in the range, not the sum of daily counts. Run{' '}
+          conversion uses distinct shop visitors in the range, not the sum of daily counts. Traffic
+          sources use first-touch UTM or referrer for each shop visitor. Run{' '}
           <code className="bg-gray-100 px-1 rounded">docs/site-pageviews-supabase.sql</code> in
-          Supabase before internal exclusion can be stored. Period internal browsers:{' '}
+          Supabase before internal exclusion and UTM columns can be stored. Period internal browsers:{' '}
           {periodInternalVisitors}.
         </p>
       </div>
