@@ -3,13 +3,15 @@ import { buildPublicMetadata } from '@/lib/seo'
 
 export const metadata: Metadata = buildPublicMetadata({
   path: '/hot-goods',
-  title: 'K-Beauty',
+  title: 'Market S · K-Beauty',
   description:
-    'Shop K-beauty essentials at Selpic — sheet masks, curated care packs, and Australia-wide shipping from Brisbane.',
+    'Shop Market S K-beauty essentials at Selpic — sheet masks, curated care packs, and Australia-wide shipping from Brisbane.',
   keywords: [
+    'Market S',
     'K-beauty Australia',
     'sheet masks australia',
     'Korean skincare Australia',
+    'DERMAFIX',
     'Brisbane',
     'Selpic',
   ],

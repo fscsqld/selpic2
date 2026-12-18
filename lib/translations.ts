@@ -77,7 +77,8 @@ export const translations = {
       },
       howItWorks: {
         title: '간단한 3단계',
-        subtitle: '쉽고 빠르게 나만의 스티커를 만들어보세요',
+        subtitle:
+          'Market S 마스크를 고르거나 방수 네임 스티커를 맞춤 제작하세요 — 브리즈번에서 배송합니다.',
         step1: {
           title: '디자인 선택',
           description: '원하는 스티커 디자인을 선택하세요'
@@ -1405,7 +1406,8 @@ export const translations = {
       },
       howItWorks: {
         title: 'Simple 3 Steps',
-        subtitle: 'Create your own stickers easily and quickly',
+        subtitle:
+          'Browse Market S masks or customise waterproof name stickers — shipped from Brisbane.',
         step1: {
           title: 'Choose Design',
           description: 'Select the sticker design you want'

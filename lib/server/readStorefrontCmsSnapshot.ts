@@ -6,6 +6,7 @@ import { supabaseNoSessionClientOptions } from '@/lib/supabase/adminFetch'
 import { STOREFRONT_CMS_CONFIG_KEY } from '@/lib/siteConfigConstants'
 import { unwrapSiteConfigValue } from '@/lib/siteConfigWritePayload'
 import type { CategoryItem, ContentItem, HeroSlide, HeroSliderSettings } from '@/lib/contentStore'
+import { migrateMarketSNamingContentItems } from '@/lib/marketSNamingCopy'
 import type { StickersCollectionCmsRow } from '@/lib/stickersCollectionSeo'
 import type { StorefrontHomeCmsSnapshot } from '@/lib/storefrontHomeCms'
 
@@ -65,7 +66,7 @@ export async function readStorefrontHomeCmsSnapshot(): Promise<StorefrontHomeCms
   const obj = await readStorefrontCmsValue()
   if (!obj) return null
   const snapshot: StorefrontHomeCmsSnapshot = {
-    contentItems: asArray<ContentItem>(obj.contentItems),
+    contentItems: migrateMarketSNamingContentItems(asArray<ContentItem>(obj.contentItems)),
     heroSlides: asArray<HeroSlide>(obj.heroSlides),
     heroSliderSettings:
       obj.heroSliderSettings && typeof obj.heroSliderSettings === 'object'

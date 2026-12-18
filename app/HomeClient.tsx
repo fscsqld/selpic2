@@ -2016,7 +2016,7 @@ export default function HomeClient({
               Shop by Category
             </h2>
             <p className="text-xl text-gray-700">
-              Discover our amazing product collections
+              Choose K-beauty masks or waterproof name labels
             </p>
           </div>
           

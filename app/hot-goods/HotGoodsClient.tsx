@@ -220,9 +220,9 @@ export default function HotGoodsClient({
   
   const searchPlaceholder = React.useMemo(() => {
     if (!isMounted || !contentHydrated) {
-      return 'Search trending items...'
+      return 'Search Market S...'
     }
-    return hotGoodsContent.find(item => item.title === 'Search Placeholder')?.content || 'Search trending items...'
+    return hotGoodsContent.find(item => item.title === 'Search Placeholder')?.content || 'Search Market S...'
   }, [isMounted, contentHydrated, hotGoodsContent])
   
   const filterButton = React.useMemo(() => {

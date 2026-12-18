@@ -6,6 +6,7 @@ import { COMPANY_BANK } from './companyLegal'
 import { scheduleLogAdminActivity, scheduleLogAdminActivityThrottled } from '@/lib/loadLogAdminActivity'
 import { migrateSubcategoryLinkUrls } from '@/lib/subcategoryLinkUrl'
 import { migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
+import { migrateMarketSNamingContentItems } from '@/lib/marketSNamingCopy'
 import {
   createDefaultMarketSUntrackedLetterCmsRow,
   ensureMarketSUntrackedLetterInShippingOptions,
@@ -2477,7 +2478,7 @@ const defaultContent: ContentItem[] = [
     type: 'text',
     section: 'hot-goods',
     title: 'Search Placeholder',
-    content: 'Search hot goods...',
+    content: 'Search Market S...',
     order: 6,
     isActive: true,
     createdAt: new Date(),
@@ -2499,7 +2500,7 @@ const defaultContent: ContentItem[] = [
     type: 'text',
     section: 'hot-goods',
     title: 'No Results Message',
-    content: 'No hot goods found matching your search criteria.',
+    content: 'No Market S products found matching your search criteria.',
     order: 8,
     isActive: true,
     createdAt: new Date(),
@@ -3911,10 +3912,12 @@ export function mergePersistedSiteConfig(
 
   const merged: any = {
     ...currentState,
-    contentItems: dedupeHeaderLogoImageItems(
-      fromRemoteSupabaseSync
-        ? mergeRecordArraysByLastWrite(persistedState?.contentItems, currentState.contentItems)
-        : persistedState?.contentItems || currentState.contentItems
+    contentItems: migrateMarketSNamingContentItems(
+      dedupeHeaderLogoImageItems(
+        fromRemoteSupabaseSync
+          ? mergeRecordArraysByLastWrite(persistedState?.contentItems, currentState.contentItems)
+          : persistedState?.contentItems || currentState.contentItems
+      )
     ),
     sidebarMenuItems: fromRemoteSupabaseSync
       ? mergeRecordArraysByLastWrite(persistedState?.sidebarMenuItems, currentState.sidebarMenuItems)
@@ -4134,13 +4137,15 @@ export function mergeRemoteSiteConfigForStoreApply(
 export function normalizeRehydratedContentStoreState(state: ContentStore | undefined): void {
   if (!state) return
   if (state.contentItems) {
-    state.contentItems = migrateMarketSRefundPolicyContentItems(
-      dedupeHeaderLogoImageItems(
-        state.contentItems.map(item => ({
-          ...item,
-          createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : item.createdAt,
-          updatedAt: typeof item.updatedAt === 'string' ? new Date(item.updatedAt) : item.updatedAt
-        }))
+    state.contentItems = migrateMarketSNamingContentItems(
+      migrateMarketSRefundPolicyContentItems(
+        dedupeHeaderLogoImageItems(
+          state.contentItems.map(item => ({
+            ...item,
+            createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : item.createdAt,
+            updatedAt: typeof item.updatedAt === 'string' ? new Date(item.updatedAt) : item.updatedAt
+          }))
+        )
       )
     )
   }
