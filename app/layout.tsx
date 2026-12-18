@@ -11,7 +11,7 @@ const siteName = 'Selpic'
 const siteTitle = 'Custom Name Labels & K-Beauty Australia | Selpic'
 const siteDescription =
   'Selpic in Brisbane — custom name labels and K-beauty essentials (sheet masks & care), with Australia-wide shipping.'
-const defaultOgImage = `${siteUrl.replace(/\/$/, '')}/images/logo.webp`
+const defaultOgImage = `${siteUrl.replace(/\/$/, '')}/images/og-default.webp`
 
 /** Ensures phones/tablets use device width; viewportFit helps safe-area on notched iOS; theme for browser chrome. */
 export const viewport: Viewport = {
@@ -58,8 +58,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: defaultOgImage,
-        width: 1200,
-        height: 630,
+        width: 1344,
+        height: 756,
         alt: 'Selpic — custom name labels and K-beauty Australia',
       },
     ],

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { getPublicSiteUrl } from '@/lib/publicSiteUrl'
 
 const SITE_URL = getPublicSiteUrl()
-const DEFAULT_OG_IMAGE = `${SITE_URL}/images/logo.webp`
+const DEFAULT_OG_IMAGE = `${SITE_URL}/images/og-default.webp`
 
 type PublicSeoInput = {
   path: string
@@ -33,9 +33,9 @@ export function buildPublicMetadata(input: PublicSeoInput): Metadata {
       images: [
         {
           url: DEFAULT_OG_IMAGE,
-          width: 1200,
-          height: 630,
-          alt: 'Selpic storefront preview',
+          width: 1344,
+          height: 756,
+          alt: 'Selpic — custom name labels and K-beauty Australia',
         },
       ],
     },
