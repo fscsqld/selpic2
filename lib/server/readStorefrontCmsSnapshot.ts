@@ -62,6 +62,15 @@ export type CategoryHubSnapshot = {
   isActive?: boolean
 }
 
+export async function readStorefrontSectionContent(
+  section: ContentItem['section']
+): Promise<ContentItem[]> {
+  const obj = await readStorefrontCmsValue()
+  return migrateMarketSNamingContentItems(asArray<ContentItem>(obj?.contentItems))
+    .filter((item) => item && item.section === section && item.isActive)
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+}
+
 export async function readStorefrontHomeCmsSnapshot(): Promise<StorefrontHomeCmsSnapshot | null> {
   const obj = await readStorefrontCmsValue()
   if (!obj) return null

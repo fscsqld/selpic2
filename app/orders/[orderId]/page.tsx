@@ -28,6 +28,7 @@ import {
   shouldSuppressOrderMerchColorChip,
   shouldSuppressOrderMerchSizeChip,
 } from '@/lib/mixedLabelsCartDisplay'
+import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
 
 export default function OrderDetailPage() {
   const params = useParams<{ orderId: string }>()
@@ -211,7 +212,7 @@ export default function OrderDetailPage() {
                         )}
                         {item.color && !shouldSuppressOrderMerchColorChip(item.customizations) && (
                           <span className="px-2 py-1 rounded-full bg-pink-100 text-pink-700">
-                            Color: {item.color}
+                            {productColorFieldLabel(item.category)}: {item.color}
                           </span>
                         )}
                       </div>

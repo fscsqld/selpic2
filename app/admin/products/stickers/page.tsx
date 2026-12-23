@@ -719,7 +719,7 @@ export default function StickersPage() {
                         )}
                         {(product as any).color && (
                           <span className="inline-flex px-2 py-1 text-xs bg-purple-100 text-purple-800 rounded">
-                            🎨 {(product as any).color}
+                            🎨 Print {(product as any).color}
                           </span>
                         )}
                         <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded ${
@@ -1104,7 +1104,7 @@ export default function StickersPage() {
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Color
+                      Print color
                     </label>
                     <select
                       name="color"
@@ -1114,6 +1114,7 @@ export default function StickersPage() {
                     >
                       <option value={STICKER_PRODUCT_COLOR}>{STICKER_PRODUCT_COLOR}</option>
                     </select>
+                    <p className="mt-1 text-xs text-gray-500">Name text prints in black. This is not the label background colour.</p>
                   </div>
 
                   {/* 2-line surcharge — grid name labels only */}

@@ -1503,7 +1503,7 @@ function AdminProductsPageContent() {
                              )}
                              {(product as any).color && (
                                <span className="inline-flex px-2 py-1 text-xs bg-gray-100 text-gray-600 rounded">
-                                 🎨 {(product as any).color}
+                                 🎨 {product.category === 'Stickers' ? `Print ${(product as any).color}` : (product as any).color}
                                </span>
                              )}
                              {(product as any).usage && (
@@ -2590,9 +2590,10 @@ function AdminProductsPageContent() {
                 {formData.category !== 'HotGoods' && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    {t('admin.products.colorLabel')}
+                    {formData.category === 'Stickers' ? 'Print color' : t('admin.products.colorLabel')}
                   </label>
                   {formData.category === 'Stickers' ? (
+                    <>
                     <select
                       name="color"
                       value={formData.color || STICKER_PRODUCT_COLOR}
@@ -2601,6 +2602,8 @@ function AdminProductsPageContent() {
                     >
                       <option value={STICKER_PRODUCT_COLOR}>{STICKER_PRODUCT_COLOR}</option>
                     </select>
+                    <p className="mt-1 text-xs text-gray-500">Name text prints in black. This is not the label background colour.</p>
+                    </>
                   ) : (
                     <select
                       name="color"

@@ -17,6 +17,7 @@ import {
 import { getStickersSubcategoryHref } from '@/lib/stickersSubcategoryHref'
 import { resolveCategoryHubHeroCopy } from '@/lib/marketSHeroCopy'
 import { useStorefrontProducts } from '@/lib/useStorefrontProducts'
+import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd'
 
 const SubcategoryImageDisplay = ({ src, emoji, alt }: { src: string, emoji?: string, alt: string }) => {
   const [actualSrc, setActualSrc] = useState<string>(src)
@@ -51,8 +52,10 @@ const SubcategoryImageDisplay = ({ src, emoji, alt }: { src: string, emoji?: str
 
 export default function StickersHubClient({
   initialProducts = [],
+  initialShippingOptions,
 }: {
   initialProducts?: Product[]
+  initialShippingOptions?: MerchantShippingOptionLike[]
 }) {
   const { _hasHydrated, refreshProducts } = useStore()
   const products = useStorefrontProducts(initialProducts)
@@ -312,6 +315,7 @@ export default function StickersHubClient({
       <SeoProductJsonLd
         pageName="Stickers"
         pagePath="/stickers"
+        initialShippingOptions={initialShippingOptions}
         products={filteredStickers.map((p) => ({
           id: p.id,
           name: p.name,
@@ -324,6 +328,7 @@ export default function StickersHubClient({
           shippingWeightGrams: p.shippingWeightGrams,
           brand: (p as any).brand,
           inStock: p.inStock,
+          stockQuantity: p.stockQuantity,
           rating: p.rating,
           reviews: p.reviews
         }))}

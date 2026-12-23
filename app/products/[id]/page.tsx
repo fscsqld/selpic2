@@ -1,4 +1,5 @@
 import { readStorefrontCatalogProducts } from '@/lib/server/readStorefrontCatalogProducts'
+import { readJsonLdShippingOptions } from '@/lib/server/readJsonLdShippingOptions'
 import ProductDetailClient from './ProductDetailClient'
 
 type Props = {
@@ -7,7 +8,15 @@ type Props = {
 
 export default async function ProductDetailPage({ params }: Props) {
   const { id } = await params
-  const catalog = await readStorefrontCatalogProducts()
+  const [catalog, initialShippingOptions] = await Promise.all([
+    readStorefrontCatalogProducts(),
+    readJsonLdShippingOptions(),
+  ])
   const initialProduct = catalog.find((p) => p.id === id) ?? null
-  return <ProductDetailClient initialProduct={initialProduct} />
+  return (
+    <ProductDetailClient
+      initialProduct={initialProduct}
+      initialShippingOptions={initialShippingOptions}
+    />
+  )
 }

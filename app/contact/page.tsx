@@ -10,17 +10,30 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
 
+function ContactSearchParamsSync({
+  onMarketS,
+}: {
+  onMarketS: () => void
+}) {
+  const searchParams = useSearchParams()
+
+  // URL 파라미터 기반 기본값 자동 세팅:
+  // /contact?from=hot-goods&type=market_s  → inquiry type 'MARKET S - I want this'
+  useEffect(() => {
+    const type = (searchParams?.get('type') || '').trim().toLowerCase()
+    if (type !== 'market_s') return
+    onMarketS()
+  }, [searchParams, onMarketS])
+
+  return null
+}
+
 export default function ContactPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}>
-      <ContactPageContent />
-    </Suspense>
-  )
+  return <ContactPageContent />
 }
 
 function ContactPageContent() {
   const { t } = useTranslation()
-  const searchParams = useSearchParams()
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -36,6 +49,19 @@ function ContactPageContent() {
   }>({ type: 'info', message: '', show: false })
 
   const didApplyUrlDefaultsRef = useRef(false)
+
+  const applyMarketSCategory = useMemo(
+    () => () => {
+      if (didApplyUrlDefaultsRef.current) return
+      didApplyUrlDefaultsRef.current = true
+      setFormData((prev) => {
+        const next = { ...prev }
+        next.category = 'market_s'
+        return next
+      })
+    },
+    []
+  )
 
   const accent = useMemo<'default' | 'market_s' | 'complaint'>(() => {
     if (formData.category === 'market_s') return 'market_s'
@@ -64,21 +90,6 @@ function ContactPageContent() {
       backdropFilter: 'blur(10px)',
     }
   }, [])
-
-  // URL 파라미터 기반 기본값 자동 세팅:
-  // /contact?from=hot-goods&type=market_s  → inquiry type 'MARKET S - I want this'
-  useEffect(() => {
-    if (didApplyUrlDefaultsRef.current) return
-    const type = (searchParams?.get('type') || '').trim().toLowerCase()
-    if (type !== 'market_s') return
-    didApplyUrlDefaultsRef.current = true
-
-    setFormData((prev) => {
-      const next = { ...prev }
-      next.category = 'market_s'
-      return next
-    })
-  }, [searchParams])
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target
@@ -148,6 +159,9 @@ function ContactPageContent() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
+      <Suspense fallback={null}>
+        <ContactSearchParamsSync onMarketS={applyMarketSCategory} />
+      </Suspense>
       <Header />
       
       {/* Hero Section */}

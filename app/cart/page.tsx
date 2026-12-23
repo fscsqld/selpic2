@@ -38,6 +38,7 @@ import MarketSBaitCrossSell from '@/components/MarketSBaitCrossSell'
 import MarketSBundleUpsell from '@/components/MarketSBundleUpsell'
 import FreeShippingProximityNudge from '@/components/FreeShippingProximityNudge'
 import { getMarketSBundleUpsellOffers } from '@/lib/marketSBundleUpsell'
+import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
 import { getStorefrontAvailablePurchaseQty } from '@/lib/likedProductStock'
 import { repairCartLinesAgainstCatalog } from '@/lib/cartLinePriceRepair'
 import { isMixedLabelsProduct } from '@/lib/mixedLabelsProduct'
@@ -521,7 +522,7 @@ export default function CartPage() {
                           )}
                           {item.product.color && (
                             <span className="inline-flex items-center px-2 py-1 rounded-full bg-pink-100 text-pink-700">
-                              Color: {item.product.color}
+                              {productColorFieldLabel(item.product.category)}: {item.product.color}
                             </span>
                           )}
                           {(() => {

@@ -1,8 +1,13 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useContentStore } from '@/lib/contentStore'
-import { buildMerchantOfferFields } from '@/lib/seo/merchantListingJsonLd'
+import {
+  buildMerchantOfferFields,
+  type MerchantShippingOptionLike,
+} from '@/lib/seo/merchantListingJsonLd'
+import { pickJsonLdShippingOptions } from '@/lib/seo/jsonLdShippingOptions'
+import { schemaOrgOfferAvailability } from '@/lib/seo/schemaOfferAvailability'
 
 type SeoProduct = {
   id?: string
@@ -18,6 +23,13 @@ type SeoProduct = {
   shippingThicknessMm?: number
   brand?: string
   inStock?: boolean
+  stockQuantity?: number
+  salesMode?: 'in_stock' | 'preorder' | 'coming_soon'
+  preorderSupplierConfirmed?: boolean
+  preorderShipsFrom?: string
+  preorderClosesAt?: string
+  preorderMaxQty?: number
+  preorderSoldCount?: number
   rating?: number
   reviews?: number
 }
@@ -33,13 +45,24 @@ function toAbsoluteUrl(baseUrl: string, maybeUrl?: string): string | undefined {
 export default function SeoProductJsonLd({
   pageName,
   pagePath,
-  products
+  products,
+  initialShippingOptions,
 }: {
   pageName: string
   pagePath: string
   products: SeoProduct[]
+  initialShippingOptions?: MerchantShippingOptionLike[]
 }) {
-  const shippingOptions = useContentStore((s) => s.shippingOptions)
+  const storeShippingOptions = useContentStore((s) => s.shippingOptions)
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+  const shippingOptions = pickJsonLdShippingOptions(
+    mounted,
+    storeShippingOptions,
+    initialShippingOptions
+  )
   const json = useMemo(() => {
     const raw = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.selpic.com.au').replace(/\/$/, '')
     let siteUrl = raw
@@ -74,10 +97,7 @@ export default function SeoProductJsonLd({
               '@type': 'Offer',
               priceCurrency: 'AUD',
               price: Number(p.price).toFixed(2),
-              availability:
-                p.inStock === false
-                  ? 'https://schema.org/OutOfStock'
-                  : 'https://schema.org/InStock',
+              availability: schemaOrgOfferAvailability(p),
               url: productUrl,
               ...buildMerchantOfferFields(
                 {
@@ -133,4 +153,3 @@ export default function SeoProductJsonLd({
 
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />
 }
-

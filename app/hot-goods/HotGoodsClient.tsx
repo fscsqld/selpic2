@@ -42,6 +42,7 @@ import {
   isAuthorisedMarketSBrand,
   MARKET_S_AUTHORISED_BADGE_LABEL,
 } from '@/lib/marketSAuthorisedBrands'
+import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd'
 
 // Market S 상품 타입 정의
 interface MarketSProduct {
@@ -133,8 +134,10 @@ function mapMarketSProducts(products: Product[]): MarketSProduct[] {
 
 export default function HotGoodsClient({
   initialProducts = [],
+  initialShippingOptions,
 }: {
   initialProducts?: Product[]
+  initialShippingOptions?: MerchantShippingOptionLike[]
 }) {
   const { products: storeProducts, addToCart } = useStore()
   const products = useStorefrontProducts(initialProducts)
@@ -480,6 +483,7 @@ export default function HotGoodsClient({
       <SeoProductJsonLd
         pageName="Market S"
         pagePath="/hot-goods"
+        initialShippingOptions={initialShippingOptions}
         products={filteredProducts.map((p) => ({
           id: p.id,
           name: p.name,
@@ -491,6 +495,13 @@ export default function HotGoodsClient({
           isHotGoods: p.isHotGoods,
           brand: p.brand,
           inStock: p.inStock,
+          stockQuantity: p.stockQuantity,
+          salesMode: p.salesMode,
+          preorderSupplierConfirmed: p.preorderSupplierConfirmed,
+          preorderShipsFrom: p.preorderShipsFrom,
+          preorderClosesAt: p.preorderClosesAt,
+          preorderMaxQty: p.preorderMaxQty,
+          preorderSoldCount: p.preorderSoldCount,
           rating: p.rating,
           reviews: p.reviews
         }))}

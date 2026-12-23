@@ -23,6 +23,7 @@ import ProductLikeButton from '@/components/ProductLikeButton'
 import { isMarketSCatalogProduct } from '@/lib/marketSSubcategory'
 import { MARKET_S_HYGIENE_PDP } from '@/lib/marketSHygieneCopy'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
+import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
 import {
   formatPreorderShipsFromLabel,
   getMarketSPreorderPurchaseLimit,
@@ -37,6 +38,7 @@ import {
 } from '@/lib/marketSPreorder'
 import MarketSPreorderCountdown from '@/components/market-s/MarketSPreorderCountdown'
 import { useContentStore } from '@/lib/contentStore'
+import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd'
 import {
   findAuthorisedMarketSBrand,
   MARKET_S_AUTHORISED_BADGE_LABEL,
@@ -44,8 +46,10 @@ import {
 
 export default function ProductDetailClient({
   initialProduct = null,
+  initialShippingOptions,
 }: {
   initialProduct?: Product | null
+  initialShippingOptions?: MerchantShippingOptionLike[]
 }) {
   const params = useParams<{ id: string }>()
   const router = useRouter()
@@ -296,7 +300,11 @@ export default function ProductDetailClient({
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
-      <ProductDetailJsonLd product={product} productId={productId || product.id} />
+      <ProductDetailJsonLd
+        product={product}
+        productId={productId || product.id}
+        initialShippingOptions={initialShippingOptions}
+      />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* 뒤로가기 버튼 */}
@@ -495,7 +503,7 @@ export default function ProductDetailClient({
               )}
               {(product as any).color && (
                 <div className="flex items-center">
-                  <span className="text-sm font-medium text-gray-700 w-24">Color:</span>
+                  <span className="text-sm font-medium text-gray-700 w-24">{productColorFieldLabel(product.category)}:</span>
                   <span className="inline-flex items-center px-3 py-1 rounded-full bg-pink-100 text-pink-800 text-sm">
                     🎨 {(product as any).color}
                   </span>

@@ -1,9 +1,14 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Product } from '@/lib/store'
 import { useContentStore } from '@/lib/contentStore'
-import { buildMerchantOfferFields } from '@/lib/seo/merchantListingJsonLd'
+import {
+  buildMerchantOfferFields,
+  type MerchantShippingOptionLike,
+} from '@/lib/seo/merchantListingJsonLd'
+import { pickJsonLdShippingOptions } from '@/lib/seo/jsonLdShippingOptions'
+import { schemaOrgOfferAvailability } from '@/lib/seo/schemaOfferAvailability'
 
 function getSiteBase(): string {
   // Client bundle: NEXT_PUBLIC_* is inlined; normalize apex → www for SEO JSON-LD.
@@ -41,17 +46,31 @@ function categoryListPath(category: string): { path: string; name: string } {
   }
 }
 
-export default function ProductDetailJsonLd({ product, productId }: { product: Product; productId: string }) {
-  const shippingOptions = useContentStore((s) => s.shippingOptions)
+export default function ProductDetailJsonLd({
+  product,
+  productId,
+  initialShippingOptions,
+}: {
+  product: Product
+  productId: string
+  initialShippingOptions?: MerchantShippingOptionLike[]
+}) {
+  const storeShippingOptions = useContentStore((s) => s.shippingOptions)
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+  const shippingOptions = pickJsonLdShippingOptions(
+    mounted,
+    storeShippingOptions,
+    initialShippingOptions
+  )
   const json = useMemo(() => {
     const base = getSiteBase()
     const pageUrl = `${base}/products/${productId}`
     const img =
       toAbsoluteUrl(base, product.fallbackImage && isPublic(product.fallbackImage) ? product.fallbackImage : undefined) ||
       toAbsoluteUrl(base, product.image)
-    const stockQty =
-      typeof product.stockQuantity === 'number' ? Math.max(0, product.stockQuantity) : undefined
-    const out = typeof stockQty === 'number' ? stockQty === 0 : !product.inStock
 
     const { path: catPath, name: catName } = categoryListPath(product.category)
     const catUrl = `${base}${catPath}`
@@ -86,7 +105,7 @@ export default function ProductDetailJsonLd({ product, productId }: { product: P
         '@type': 'Offer',
         priceCurrency: 'AUD',
         price: Number(product.price).toFixed(2),
-        availability: out ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+        availability: schemaOrgOfferAvailability(product),
         url: pageUrl,
         ...buildMerchantOfferFields(product, shippingOptions)
       }
