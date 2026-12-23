@@ -425,7 +425,7 @@ export default function StickersPage() {
           synced ? 'success' : 'error',
           synced
             ? `"${formData.name}" sticker has been successfully updated!`
-            : `"${formData.name}" sticker saved locally, but server sync failed.`
+            : `"${formData.name}" sticker saved locally, but server sync failed. Reload and save again.`
         )
       } else {
         // Add new product
@@ -441,7 +441,7 @@ export default function StickersPage() {
           synced ? 'success' : 'error',
           synced
             ? `"${formData.name}" sticker has been successfully added!`
-            : `"${formData.name}" sticker saved locally, but server sync failed.`
+            : `"${formData.name}" sticker saved locally, but server sync failed. Reload and save again.`
         )
       }
       
@@ -463,7 +463,7 @@ export default function StickersPage() {
           synced ? 'success' : 'error',
           synced
             ? `"${product?.name}" sticker has been deleted.`
-            : `"${product?.name}" sticker deleted locally, but server sync failed.`
+            : `"${product?.name}" sticker deleted locally, but server sync failed. Reload and save again.`
         )
       })()
     }

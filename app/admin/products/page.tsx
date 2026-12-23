@@ -381,17 +381,29 @@ function AdminProductsPageContent() {
       return false
     }
 
+    const fetchAdminCatalogSnapshot = async () => {
+      const adminRes = await fetch('/api/catalog/products', { cache: 'no-store', credentials: 'same-origin' })
+      if (adminRes.ok) {
+        return adminRes.json() as Promise<{ success?: boolean; products?: unknown[]; updatedAt?: string | null }>
+      }
+      const publicRes = await fetch('/api/catalog/public', { cache: 'no-store' })
+      if (!publicRes.ok) return null
+      return publicRes.json() as Promise<{ success?: boolean; products?: unknown[]; updatedAt?: string | null }>
+    }
+
     const loadProductsFromServerCatalog = async () => {
       try {
-        const res = await fetch('/api/catalog/public', { cache: 'no-store' })
-        if (!res.ok) return false
-        const payload = await res.json() as { success?: boolean; products?: unknown[] }
-        if (!payload.success || !Array.isArray(payload.products)) return false
+        const payload = await fetchAdminCatalogSnapshot()
+        if (!payload?.success || !Array.isArray(payload.products)) return false
         const storeState = useStore.getState()
         useStore.setState({
           ...storeState,
           products: payload.products as any
         })
+        if (typeof payload.updatedAt === 'string' && payload.updatedAt) {
+          const { writeLocalCatalogUpdatedAt } = await import('@/lib/catalogFreshness')
+          writeLocalCatalogUpdatedAt(payload.updatedAt)
+        }
         return true
       } catch (error) {
         console.warn('⚠️ [Product Management] Failed to load server catalog:', error)
@@ -403,10 +415,47 @@ function AdminProductsPageContent() {
     // Only fall back to server when local cache is empty/unavailable.
     void (async () => {
       const hasLocal = loadProductsFromLocalStorage()
+      let replacedFromServer = false
       if (!hasLocal) {
-        await loadProductsFromServerCatalog()
+        replacedFromServer = await loadProductsFromServerCatalog()
+      } else {
+        try {
+          const payload = await fetchAdminCatalogSnapshot()
+          if (payload) {
+            const { readLocalCatalogUpdatedAt, writeLocalCatalogUpdatedAt, isRemoteCatalogOlderThanLocal } =
+              await import('@/lib/catalogFreshness')
+            const localProducts = useStore.getState().products
+            const remoteProducts = Array.isArray(payload.products)
+              ? (payload.products as Array<{ updatedAt?: string }>)
+              : []
+            const remoteIsOlder = isRemoteCatalogOlderThanLocal({
+              remoteUpdatedAt: payload.updatedAt,
+              localCatalogUpdatedAt: readLocalCatalogUpdatedAt(),
+              localProducts,
+              remoteProducts,
+            })
+            if (
+              remoteProducts.length > 0 &&
+              !remoteIsOlder &&
+              typeof payload.updatedAt === 'string' &&
+              payload.updatedAt &&
+              payload.updatedAt !== readLocalCatalogUpdatedAt()
+            ) {
+              useStore.setState({ products: payload.products as any })
+              replacedFromServer = true
+            }
+            if (typeof payload.updatedAt === 'string' && payload.updatedAt && !remoteIsOlder) {
+              writeLocalCatalogUpdatedAt(payload.updatedAt)
+            }
+          }
+        } catch {
+          /* keep local-first snapshot */
+        }
       }
-      refreshProducts()
+      // refreshProducts re-reads localStorage and can undo a just-applied newer server snapshot.
+      if (!replacedFromServer) {
+        refreshProducts()
+      }
     })()
 
     const handleProductsUpdate = (event?: Event) => {
@@ -846,17 +895,11 @@ function AdminProductsPageContent() {
           synced ? 'success' : 'error',
           synced
             ? t('admin.products.productUpdatedSuccess').replace('{name}', formData.name)
-            : `${t('admin.products.productUpdatedSuccess').replace('{name}', formData.name)} (Saved locally, server sync failed)`
+            : `${t('admin.products.productUpdatedSuccess').replace('{name}', formData.name)} (Saved locally, server sync failed. Reload and save again.)`
         )
         
-        // 상품 수정 후 홈페이지와 상품 페이지로 자동 이동
         setTimeout(() => {
           closeModal()
-          if (synced) {
-            // 홈페이지와 상품 페이지로 이동하여 변경사항 확인
-            window.open('/', '_blank')
-            window.open('/stickers', '_blank')
-          }
         }, 2000)
         return
       } else {
@@ -913,17 +956,11 @@ function AdminProductsPageContent() {
           synced ? 'success' : 'error',
           synced
             ? t('admin.products.productAddedSuccess').replace('{name}', formData.name)
-            : `${t('admin.products.productAddedSuccess').replace('{name}', formData.name)} (Saved locally, server sync failed)`
+            : `${t('admin.products.productAddedSuccess').replace('{name}', formData.name)} (Saved locally, server sync failed. Reload and save again.)`
         )
         
-        // 새 상품 추가 후 홈페이지와 상품 페이지로 자동 이동
         setTimeout(() => {
           closeModal()
-          if (synced) {
-            // 홈페이지와 상품 페이지로 이동하여 변경사항 확인
-            window.open('/', '_blank')
-            window.open('/stickers', '_blank')
-          }
         }, 2000)
         return
       }
@@ -948,7 +985,7 @@ function AdminProductsPageContent() {
         synced ? 'success' : 'error',
         synced
           ? t('admin.products.productDeletedSuccess').replace('{name}', product?.name || '')
-          : `${t('admin.products.productDeletedSuccess').replace('{name}', product?.name || '')} (Saved locally, server sync failed)`
+          : `${t('admin.products.productDeletedSuccess').replace('{name}', product?.name || '')} (Saved locally, server sync failed. Reload and save again.)`
       )
     }
   }

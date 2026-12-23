@@ -233,12 +233,6 @@ export default function PhoneCaseManager() {
           updatedAt: new Date().toISOString()
         }
         updateProduct(updatedProduct)
-        
-        setTimeout(() => {
-          refreshProducts()
-        }, 100)
-        
-        showNotification('success', `"${formData.name}" phone case updated successfully!`)
       } else {
         // 새 상품 추가
         const newProduct = {
@@ -248,17 +242,27 @@ export default function PhoneCaseManager() {
           updatedAt: new Date().toISOString()
         }
         addProduct(newProduct)
-        
-        setTimeout(() => {
-          refreshProducts()
-        }, 100)
-        
-        showNotification('success', `"${formData.name}" phone case added successfully!`)
       }
-      
-      setTimeout(() => {
-        closeModal()
-      }, 2000)
+
+      const { syncCatalogToServerNow } = await import('@/lib/catalogSyncScheduler')
+      const synced = await syncCatalogToServerNow(3)
+      if (!synced.ok) {
+        showNotification(
+          'error',
+          synced.status === 409
+            ? 'Catalog was updated elsewhere. Reload this page and save again.'
+            : `"${formData.name}" phone case saved locally, but server sync failed.`
+        )
+        return
+      }
+
+      showNotification(
+        'success',
+        editingProduct
+          ? `"${formData.name}" phone case updated successfully!`
+          : `"${formData.name}" phone case added successfully!`
+      )
+      closeModal()
     } catch (error) {
       showNotification('error', 'An error occurred while saving.')
       console.error('Product save error:', error)
@@ -269,8 +273,19 @@ export default function PhoneCaseManager() {
   const handleDelete = (productId: string) => {
     const product = phoneCaseProducts.find(p => p.id === productId)
     if (confirm(`Are you sure you want to delete "${product?.name}" phone case?`)) {
-      deleteProduct(productId)
-      showNotification('success', `"${product?.name}" phone case deleted successfully.`)
+      void (async () => {
+        deleteProduct(productId)
+        const { syncCatalogToServerNow } = await import('@/lib/catalogSyncScheduler')
+        const synced = await syncCatalogToServerNow(3)
+        showNotification(
+          synced.ok ? 'success' : 'error',
+          synced.ok
+            ? `"${product?.name}" phone case deleted successfully.`
+            : synced.status === 409
+              ? 'Catalog was updated elsewhere. Reload this page and save again.'
+              : `"${product?.name}" phone case deleted locally, but server sync failed.`
+        )
+      })()
     }
   }
 

@@ -13,15 +13,32 @@ async function syncLatestCatalogFromStore(
     const products = useStore.getState().products
     const r = await syncCatalogToServer(products)
     if (r.ok) return r
+    // A stale tab must not retry and overwrite a newer catalog snapshot.
+    if (r.status === 409) return r
     await new Promise((resolve) => setTimeout(resolve, attempt * 900))
   }
   return { ok: false }
 }
 
+function enqueueCatalogSync(
+  maxAttempts: number
+): Promise<{ ok: boolean; status?: number }> {
+  const run = syncChain.then(() => syncLatestCatalogFromStore(maxAttempts))
+  syncChain = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
+
 export async function syncCatalogToServerNow(
   maxAttempts = 3
 ): Promise<{ ok: boolean; status?: number }> {
-  return syncLatestCatalogFromStore(maxAttempts)
+  if (debounceTimer) {
+    clearTimeout(debounceTimer)
+    debounceTimer = null
+  }
+  return enqueueCatalogSync(maxAttempts)
 }
 
 export function scheduleCatalogSyncToServer(_legacySnapshot?: Product[]): void {
@@ -30,13 +47,8 @@ export function scheduleCatalogSyncToServer(_legacySnapshot?: Product[]): void {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    syncChain = syncChain
-      .then(async () => {
-        const r = await syncLatestCatalogFromStore(3)
-        if (!r.ok) console.warn('[catalogSyncScheduler] server sync not ok', r)
-      })
-      .catch(() => {
-        /* keep chain alive */
-      })
+    void enqueueCatalogSync(3).then((r) => {
+      if (!r.ok) console.warn('[catalogSyncScheduler] server sync not ok', r)
+    })
   }, 500)
 }

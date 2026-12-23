@@ -168,7 +168,7 @@ export default function StampsPage() {
           synced ? 'success' : 'error',
           synced
             ? `"${formData.name}" stamp updated successfully!`
-            : `"${formData.name}" stamp saved locally, but server sync failed.`
+            : `"${formData.name}" stamp saved locally, but server sync failed. Reload and save again.`
         )
       } else {
         // 새 상품 추가
@@ -184,7 +184,7 @@ export default function StampsPage() {
           synced ? 'success' : 'error',
           synced
             ? `"${formData.name}" stamp added successfully!`
-            : `"${formData.name}" stamp saved locally, but server sync failed.`
+            : `"${formData.name}" stamp saved locally, but server sync failed. Reload and save again.`
         )
       }
       
@@ -206,7 +206,7 @@ export default function StampsPage() {
           synced ? 'success' : 'error',
           synced
             ? `"${product?.name}" stamp deleted successfully.`
-            : `"${product?.name}" stamp deleted locally, but server sync failed.`
+            : `"${product?.name}" stamp deleted locally, but server sync failed. Reload and save again.`
         )
       })()
     }

@@ -74,6 +74,14 @@ export async function fetchPublicCatalogAndApplyIfEmpty(): Promise<void> {
     if (mapped.length === 0) return
 
     useStore.setState({ products: mapped })
+    const updatedAt =
+      data && typeof data === 'object' && 'updatedAt' in data
+        ? (data as { updatedAt?: unknown }).updatedAt
+        : ''
+    if (typeof updatedAt === 'string' && updatedAt) {
+      const { writeLocalCatalogUpdatedAt } = await import('@/lib/catalogFreshness')
+      writeLocalCatalogUpdatedAt(updatedAt)
+    }
   } catch {
     /* non-fatal — offline / tab-suspend keeps empty or later hydrator fill */
   }

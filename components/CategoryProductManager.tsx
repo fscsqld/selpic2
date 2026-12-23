@@ -251,7 +251,6 @@ export default function CategoryProductManager({
         }
         console.log('💾 Updating product:', updatedProduct)
         updateProduct(updatedProduct)
-        showNotification('success', `"${formData.name}" ${categoryName} updated successfully!`)
       } else {
         // 새 상품 추가
         const newProduct = {
@@ -262,9 +261,26 @@ export default function CategoryProductManager({
         }
         console.log('💾 Adding new product:', newProduct)
         addProduct(newProduct)
-        showNotification('success', `"${formData.name}" ${categoryName} added successfully!`)
       }
-      
+
+      const { syncCatalogToServerNow } = await import('@/lib/catalogSyncScheduler')
+      const synced = await syncCatalogToServerNow(3)
+      if (!synced.ok) {
+        showNotification(
+          'error',
+          synced.status === 409
+            ? 'Catalog was updated elsewhere. Reload this page and save again.'
+            : `"${formData.name}" saved locally, but server sync failed.`
+        )
+        return
+      }
+
+      showNotification(
+        'success',
+        editingProduct
+          ? `"${formData.name}" ${categoryName} updated successfully!`
+          : `"${formData.name}" ${categoryName} added successfully!`
+      )
       closeModal()
     } catch (error) {
       showNotification('error', 'An error occurred while saving.')
@@ -276,8 +292,19 @@ export default function CategoryProductManager({
   const handleDelete = (productId: string) => {
     const product = categoryProducts.find(p => p.id === productId)
     if (confirm(`Are you sure you want to delete "${product?.name}" ${categoryName}?`)) {
-      deleteProduct(productId)
-      showNotification('success', `"${product?.name}" ${categoryName} deleted successfully.`)
+      void (async () => {
+        deleteProduct(productId)
+        const { syncCatalogToServerNow } = await import('@/lib/catalogSyncScheduler')
+        const synced = await syncCatalogToServerNow(3)
+        showNotification(
+          synced.ok ? 'success' : 'error',
+          synced.ok
+            ? `"${product?.name}" ${categoryName} deleted successfully.`
+            : synced.status === 409
+              ? 'Catalog was updated elsewhere. Reload this page and save again.'
+              : `"${product?.name}" ${categoryName} deleted locally, but server sync failed.`
+        )
+      })()
     }
   }
 

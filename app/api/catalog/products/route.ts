@@ -3,6 +3,7 @@ import { sanitizeIncomingCatalogRecord } from '@/lib/catalogRecordSanitize'
 import { authorizeCatalogApi } from '@/lib/admin/catalogApiAuth'
 import type { CatalogProductRecord } from '@/lib/server/catalogStore'
 import { readCatalogSnapshot, writeCatalogFile } from '@/lib/server/catalogStore'
+import { isCatalogWriteStale } from '@/lib/catalogFreshness'
 
 const MAX_PRODUCTS = 5000
 
@@ -58,6 +59,22 @@ export async function POST(req: Request) {
   for (const item of list) {
     const rec = sanitizeIncomingCatalogRecord(item)
     if (rec) products.push(rec)
+  }
+
+  const snapshot = await readCatalogSnapshot()
+  const baseUpdatedAt =
+    typeof (body as { baseUpdatedAt?: unknown }).baseUpdatedAt === 'string'
+      ? ((body as { baseUpdatedAt?: string }).baseUpdatedAt || '').trim()
+      : ''
+  if (isCatalogWriteStale({ baseUpdatedAt, serverUpdatedAt: snapshot.updatedAt })) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: 'Catalog was updated elsewhere. Reload products and save again.',
+        updatedAt: snapshot.updatedAt || null,
+      },
+      { status: 409 }
+    )
   }
 
   const updatedAt = new Date().toISOString()

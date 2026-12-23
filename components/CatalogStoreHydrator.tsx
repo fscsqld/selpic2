@@ -11,6 +11,11 @@ import {
   isBrowserLikelyOffline,
   waitForNetworkWake,
 } from '@/lib/siteConfigNetworkError'
+import {
+  isRemoteCatalogOlderThanLocal,
+  readLocalCatalogUpdatedAt,
+  writeLocalCatalogUpdatedAt,
+} from '@/lib/catalogFreshness'
 
 type CatalogPublicResponse = {
   success?: boolean
@@ -63,7 +68,7 @@ function productsSignature(list: Product[]): string {
 
 /**
  * Storefront-only product hydration:
- * always prefer shared server catalog over device-local selpic-store cache.
+ * apply the shared server catalog unless that snapshot is older than a just-saved local copy.
  */
 export default function CatalogStoreHydrator() {
   const pathname = usePathname()
@@ -93,6 +98,18 @@ export default function CatalogStoreHydrator() {
         if (version && version === lastRemoteVersion.current) return
 
         const localProducts = useStore.getState().products
+        if (
+          localProducts.length > 0 &&
+          isRemoteCatalogOlderThanLocal({
+            remoteUpdatedAt: payload.updatedAt,
+            localCatalogUpdatedAt: readLocalCatalogUpdatedAt(),
+            localProducts,
+            remoteProducts,
+          })
+        ) {
+          return
+        }
+
         const localSig = productsSignature(localProducts)
         const remoteSig = productsSignature(remoteProducts)
         const localHasLeak = localProducts.some((product) =>
@@ -100,11 +117,13 @@ export default function CatalogStoreHydrator() {
         )
         if (localSig === remoteSig && !localHasLeak) {
           lastRemoteVersion.current = version
+          if (payload.updatedAt) writeLocalCatalogUpdatedAt(payload.updatedAt)
           return
         }
 
         useStore.setState({ products: remoteProducts })
         lastRemoteVersion.current = version
+        if (payload.updatedAt) writeLocalCatalogUpdatedAt(payload.updatedAt)
       } catch {
         // silent: storefront should continue with existing local cache when offline / tab-suspended
       } finally {
