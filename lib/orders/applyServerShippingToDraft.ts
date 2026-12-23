@@ -44,6 +44,7 @@ export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promis
           (Number(item.weightKg) > 0 ? Number(item.weightKg) * 1000 : undefined),
         shippingThicknessMm: item.shippingThicknessMm,
         price: Number(item.price) || Number(item.baseUnitPrice) || 0,
+        name: item.name,
       },
       quantity: item.quantity,
     }))

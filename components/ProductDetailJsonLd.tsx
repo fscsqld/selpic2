@@ -2,6 +2,8 @@
 
 import { useMemo } from 'react'
 import type { Product } from '@/lib/store'
+import { useContentStore } from '@/lib/contentStore'
+import { buildMerchantOfferFields } from '@/lib/seo/merchantListingJsonLd'
 
 function getSiteBase(): string {
   // Client bundle: NEXT_PUBLIC_* is inlined; normalize apex → www for SEO JSON-LD.
@@ -40,6 +42,7 @@ function categoryListPath(category: string): { path: string; name: string } {
 }
 
 export default function ProductDetailJsonLd({ product, productId }: { product: Product; productId: string }) {
+  const shippingOptions = useContentStore((s) => s.shippingOptions)
   const json = useMemo(() => {
     const base = getSiteBase()
     const pageUrl = `${base}/products/${productId}`
@@ -84,7 +87,8 @@ export default function ProductDetailJsonLd({ product, productId }: { product: P
         priceCurrency: 'AUD',
         price: Number(product.price).toFixed(2),
         availability: out ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
-        url: pageUrl
+        url: pageUrl,
+        ...buildMerchantOfferFields(product, shippingOptions)
       }
     }
 
@@ -104,7 +108,7 @@ export default function ProductDetailJsonLd({ product, productId }: { product: P
       '@context': 'https://schema.org',
       '@graph': [breadcrumb, productNode]
     })
-  }, [product, productId])
+  }, [product, productId, shippingOptions])
 
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />
 }

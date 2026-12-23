@@ -1,6 +1,8 @@
 'use client'
 
 import { useMemo } from 'react'
+import { useContentStore } from '@/lib/contentStore'
+import { buildMerchantOfferFields } from '@/lib/seo/merchantListingJsonLd'
 
 type SeoProduct = {
   id?: string
@@ -9,6 +11,11 @@ type SeoProduct = {
   image?: string
   price?: number
   category?: string
+  subcategory?: string
+  isHotGoods?: boolean
+  shippingClass?: 'letter' | 'parcel'
+  shippingWeightGrams?: number
+  shippingThicknessMm?: number
   brand?: string
   inStock?: boolean
   rating?: number
@@ -32,6 +39,7 @@ export default function SeoProductJsonLd({
   pagePath: string
   products: SeoProduct[]
 }) {
+  const shippingOptions = useContentStore((s) => s.shippingOptions)
   const json = useMemo(() => {
     const raw = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.selpic.com.au').replace(/\/$/, '')
     let siteUrl = raw
@@ -70,7 +78,20 @@ export default function SeoProductJsonLd({
                 p.inStock === false
                   ? 'https://schema.org/OutOfStock'
                   : 'https://schema.org/InStock',
-              url: productUrl
+              url: productUrl,
+              ...buildMerchantOfferFields(
+                {
+                  category: p.category,
+                  subcategory: p.subcategory,
+                  isHotGoods: p.isHotGoods,
+                  shippingClass: p.shippingClass,
+                  shippingWeightGrams: p.shippingWeightGrams,
+                  shippingThicknessMm: p.shippingThicknessMm,
+                  price: p.price,
+                  name: p.name
+                },
+                shippingOptions
+              )
             },
             ...(typeof p.rating === 'number' && typeof p.reviews === 'number' && p.reviews > 0
               ? {
@@ -108,7 +129,7 @@ export default function SeoProductJsonLd({
     }
 
     return JSON.stringify(payload)
-  }, [pageName, pagePath, products])
+  }, [pageName, pagePath, products, shippingOptions])
 
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />
 }

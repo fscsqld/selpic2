@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google'
 import './globals.css'
 import { COMPANY_CONTACT, COMPANY_LEGAL } from '@/lib/companyLegal'
 import { getPublicSiteUrl } from '@/lib/publicSiteUrl'
+import { buildOrganizationMerchantReturnPolicy } from '@/lib/seo/merchantListingJsonLd'
 import ClientSwCacheReset from '@/components/ClientSwCacheReset'
 
 const inter = Inter({ subsets: ['latin'], display: 'swap', preload: true })
@@ -114,7 +115,8 @@ export default function RootLayout({
       '@type': 'PostalAddress',
       streetAddress: COMPANY_CONTACT.address,
       addressCountry: 'AU'
-    }
+    },
+    hasMerchantReturnPolicy: buildOrganizationMerchantReturnPolicy(siteUrl)
   }
   const websiteJsonLd = {
     '@context': 'https://schema.org',

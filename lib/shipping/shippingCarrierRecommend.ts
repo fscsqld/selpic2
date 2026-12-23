@@ -10,6 +10,7 @@ import {
   type PackagingPresetId,
 } from './packagingPresets'
 import {
+  isMarketSTrackedLetterPackName,
   resolveProductShippingWeightGrams,
   type ProductShippingLike,
 } from './productShippingEligibility'
@@ -122,6 +123,7 @@ function merchandiseLooksHighValue(order: CarrierRecommendOrderLike): boolean {
   const sub = Number(order.subtotal)
   if (Number.isFinite(sub) && sub >= HIGH_VALUE_TRACKING_HINT_AUD) return true
   return (order.items || []).some((it) => {
+    if (isMarketSTrackedLetterPackName(it.name)) return true
     const unit = Number(it.price)
     return Number.isFinite(unit) && unit >= HIGH_VALUE_TRACKING_HINT_AUD
   })

@@ -46,7 +46,7 @@ export default function RefundPage() {
 		return (
 			<div className="min-h-screen bg-white">
 				<Header />
-				<main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+				<main id="return-policy" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
 					<h1 className="text-3xl font-playfair font-bold text-slate-900 mb-6">Refund Policy</h1>
 					<p className="text-slate-600 mb-6">Loading...</p>
 				</main>
@@ -57,7 +57,7 @@ export default function RefundPage() {
 	return (
 		<div className="min-h-screen bg-white">
 			<Header />
-			<main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+			<main id="return-policy" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
 				<h1 className="text-3xl font-playfair font-bold text-slate-900 mb-6">{title}</h1>
 				<p className="text-slate-600 mb-6">{intro}</p>
 				<section className="space-y-6 text-slate-700 mb-8">

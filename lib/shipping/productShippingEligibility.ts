@@ -17,8 +17,10 @@ export type ProductShippingLike = {
   shippingWeightGrams?: number
   /** Packed thickness per sellable unit (mm). Defaults to 5 mm for Market S singles. */
   shippingThicknessMm?: number
-  /** GST-inclusive unit price. High-value Single Item packs use this for letter vs parcel. */
+  /** GST-inclusive unit price. High-value Single Item packs may use this for letter vs parcel. */
   price?: number
+  /** Used to recognise 1+1 / 3-pack Single Item SKUs even when the sale price is under $20. */
+  name?: string
 }
 
 export type ShippingOptionEligibilityLike = {
@@ -37,7 +39,7 @@ export type CartShippingRequirement = {
   allowUntrackedMaskLetter: boolean
   totalWeightGrams: number
   maskSingleQuantity: number
-  /** Single Item packs with unit price ≥ $20 (1+1, 3-pack). Qty 2+ requires a parcel. */
+  /** 1+1 / 3-pack Single Item SKUs, or any Single Item with unit price ≥ $20. Qty 2+ requires a parcel. */
   highValueMaskSingleQuantity: number
   /** Sticker sheet count (Stickers category qty) — mixed letter cap. */
   stickerSheetQuantity: number
@@ -101,16 +103,37 @@ export function resolveMaskPackThicknessMm(product: ProductShippingLike): number
 export const TRACKED_LETTER_OPTION_ID = 'tracked-letter'
 
 /**
- * When a Market S letter-eligible line unit price reaches this (e.g. 1+1 Single Item
- * not saved as Family Bundle), checkout prefers Tracked Letter (~$8.10) over untracked.
- * Cheap singles stay on untracked letter even if qty 3 pushes the cart total over $20.
+ * When a Market S letter-eligible Single Item unit price reaches this, checkout prefers
+ * Tracked Letter (~$8.10) over untracked. 1+1 / 3-pack names also prefer tracked even
+ * if a sale price sits under this amount. Cheap singles stay on untracked letter even
+ * if qty 3 pushes the cart total over $20.
  */
 export const MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD = 20
 /** One high-value Single Item pack may ship as a letter; 2+ of those packs require a parcel. */
 export const HIGH_VALUE_MASK_LETTER_MAX_QTY = 1
 
+/**
+ * 1+1 Duo / 3-pack names stay tracked-letter packs after a price drop below $20.
+ * Do not match ordinary single-sheet names.
+ */
+export function isMarketSTrackedLetterPackName(name?: string): boolean {
+  const value = String(name || '').toLowerCase()
+  if (!value) return false
+  if (
+    value.includes('1+1') ||
+    value.includes('1 + 1') ||
+    value.includes('duo pack') ||
+    /\bbogo\b/.test(value) ||
+    /buy\s*1\s*get\s*1/.test(value)
+  ) {
+    return true
+  }
+  return /\b3[\s-]*pack\b/.test(value)
+}
+
 export function isHighValueMarketSMaskSingle(product: ProductShippingLike): boolean {
   if (!isMarketSMaskSingle(product)) return false
+  if (isMarketSTrackedLetterPackName(product.name)) return true
   const unit = Number(product.price)
   return Number.isFinite(unit) && unit >= MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD
 }
@@ -128,7 +151,8 @@ export function isTrackedLetterShippingOption(option: ShippingOptionEligibilityL
 }
 
 /**
- * True when a letter-eligible Market S line is a higher-value Single Item (1+1 / ≥ $20 unit).
+ * True when a letter-eligible Market S line is a higher-value Single Item
+ * (1+1 / 3-pack name, or unit ≥ $20).
  * Sticker unit prices are ignored so a cheap mask plus a high-price sticker pack stays untracked.
  * Cart merchandise total is ignored so 3 × $7.50 singles stay on untracked letter.
  */
@@ -139,19 +163,14 @@ export function cartPrefersTrackedLetterOverUntracked(
   }>,
   _itemsSubtotal?: number
 ): boolean {
-  return (lines || []).some((line) => {
-    const product = line?.product
-    if (!product || !isMarketSCatalogProduct(product)) return false
-    const unit = Number(product.price)
-    return Number.isFinite(unit) && unit >= MARKET_S_PREFERRED_TRACKED_LETTER_MIN_AUD
-  })
+  return (lines || []).some((line) => isHighValueMarketSMaskSingle(line?.product || {}))
 }
 
 /**
  * Dual-rate for Market S mask singles. Mixed sticker add-ons keep the same Market S
  * letter/parcel class; stickers only add packed weight and thickness.
  * 1–3 Single Item units, packed ≤20 mm / ≤500 g → untracked letter.
- * One high-value Single Item pack (unit ≥ $20, e.g. 1+1 / 3-pack) may stay on letter.
+ * One high-value Single Item pack (1+1 / 3-pack, or unit ≥ $20) may stay on letter.
  * Qty 2+ of those high-value packs, qty 4+ singles, Family Bundle, other parcel SKUs,
  * stamps/non-sticker letter, or over caps → parcel.
  */

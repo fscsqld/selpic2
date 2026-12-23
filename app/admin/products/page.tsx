@@ -2096,7 +2096,7 @@ function AdminProductsPageContent() {
                      <p className="mt-1 text-sm text-gray-500">
                        Use <strong>Single Item</strong> for mask singles (1–3 can ship as an untracked large letter).
                        Extra sticker items may share that letter when the packed order stays under 20 mm / 500 g.
-                       Higher-value Single Item packs (unit $20+, e.g. 1+1 or 3-pack) default to Tracked Letter
+                       1+1 Duo / 3-pack Single Item SKUs, and any Single Item unit $20+, default to Tracked Letter
                        for qty 1; qty 2+ of those packs require Parcel Post.
                        Use <strong>Family Bundle</strong> for a tracked parcel SKU from qty 1. Checkout applies that rule
                        automatically.

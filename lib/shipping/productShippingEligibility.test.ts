@@ -89,6 +89,30 @@ describe('Market S shipping dual-rate', () => {
     ).toBe(false)
     expect(
       cartPrefersTrackedLetterOverUntracked([
+        {
+          product: {
+            ...maskSingle,
+            name: 'DERMAFIX Perfect Real Performance Real Collagen Mask 1+1 Duo Pack',
+            price: 19.99,
+          },
+          quantity: 1,
+        },
+      ])
+    ).toBe(true)
+    expect(
+      cartPrefersTrackedLetterOverUntracked([
+        {
+          product: {
+            ...maskSingle,
+            name: 'DERMAFIX Perfect Real Performance Real Collagen Mask',
+            price: 19.99,
+          },
+          quantity: 1,
+        },
+      ])
+    ).toBe(false)
+    expect(
+      cartPrefersTrackedLetterOverUntracked([
         { product: maskSingle, quantity: 1 },
         { product: { ...sticker, price: 22.99 }, quantity: 1 },
       ])
@@ -146,6 +170,54 @@ describe('Market S shipping dual-rate', () => {
     ])
     expect(oneHighPlusCheap.allowUntrackedMaskLetter).toBe(true)
     expect(oneHighPlusCheap.highValueMaskSingleQuantity).toBe(1)
+  })
+
+  it('keeps 1+1 / 3-pack on tracked letter after a sale price drops under $20', () => {
+    const saleDuo = {
+      ...maskSingle,
+      name: 'DERMAFIX Perfect Real Performance Real Collagen Mask 1+1 Duo Pack',
+      price: 19.99,
+    }
+    const saleThreePack = {
+      ...maskSingle,
+      name: 'DERMAFIX Perfect Real Performance Collagen Mask 3-Pack Discovery Set',
+      price: 19.5,
+    }
+    const oneDuo = getCartShippingRequirement([{ product: saleDuo, quantity: 1 }])
+    expect(oneDuo.allowUntrackedMaskLetter).toBe(true)
+    expect(oneDuo.highValueMaskSingleQuantity).toBe(1)
+    expect(
+      preferredDefaultShippingOptionId({
+        requirement: oneDuo,
+        preferTrackedLetter: cartPrefersTrackedLetterOverUntracked([
+          { product: saleDuo, quantity: 1 },
+        ]),
+        freeTrackedDefault: false,
+        configuredDefaultId: 'standard-letter',
+        availableOptionIds: [
+          MARKET_S_UNTRACKED_LETTER_OPTION_ID,
+          'tracked-letter',
+          'parcel-post',
+        ],
+      })
+    ).toBe(TRACKED_LETTER_OPTION_ID)
+
+    const twoDuo = getCartShippingRequirement([{ product: saleDuo, quantity: 2 }])
+    expect(twoDuo.allowUntrackedMaskLetter).toBe(false)
+    expect(twoDuo.requiresParcel).toBe(true)
+    expect(twoDuo.highValueMaskSingleQuantity).toBe(2)
+
+    const oneThreePack = getCartShippingRequirement([{ product: saleThreePack, quantity: 1 }])
+    expect(oneThreePack.highValueMaskSingleQuantity).toBe(1)
+    expect(
+      cartPrefersTrackedLetterOverUntracked([{ product: saleThreePack, quantity: 1 }])
+    ).toBe(true)
+
+    const unnamedSale = getCartShippingRequirement([
+      { product: { ...maskSingle, price: 19.99 }, quantity: 2 },
+    ])
+    expect(unnamedSale.allowUntrackedMaskLetter).toBe(true)
+    expect(unnamedSale.highValueMaskSingleQuantity).toBe(0)
   })
 
   it('keeps cheap mask singles on untracked letter even when qty 3 exceeds $20', () => {

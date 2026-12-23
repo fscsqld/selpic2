@@ -50,6 +50,28 @@ describe('getShippingCarrierRecommendation', () => {
     expect(r.reason).toMatch(/Pack:/)
   })
 
+  it('warns when a sale-priced 1+1 still checks out as untracked letter', () => {
+    const r = getShippingCarrierRecommendation({
+      ...base,
+      shippingOptionId: 'market-s-untracked-letter',
+      shippingOptionName: 'Untracked letter (Market S singles)',
+      shippingTrackingIncluded: false,
+      subtotal: 19.99,
+      items: [
+        {
+          category: 'HotGoods',
+          subcategory: 'Single Item',
+          isHotGoods: true,
+          quantity: 1,
+          price: 19.99,
+          name: 'DERMAFIX Real Collagen Mask 1+1 Duo Pack',
+        },
+      ],
+    })
+    expect(r.key).toBe('auspost_untracked')
+    expect(r.reason).toMatch(/safer as tracked/i)
+  })
+
   it('uses chargeable cubic weight for 8-pack metro Transdirect tip', () => {
     const r = getShippingCarrierRecommendation(base)
     expect(r.key).toBe('transdirect_metro')
