@@ -44,6 +44,10 @@ import {
   cartQualifiesForFreeTrackedDefault,
   preferredDefaultShippingOptionId,
 } from '@/lib/shipping/productShippingEligibility'
+import {
+  resolveTrackedLetterListPrice,
+  trackedLetterCheckoutPriceHint,
+} from '@/lib/shipping/trackedLetterCustomerCopy'
 import type { OrderRecord } from '@/lib/store'
 import { cartContainsMarketSGoods, MARKET_S_HYGIENE_CHECKOUT } from '@/lib/marketSHygieneCopy'
 import FreeShippingProximityNudge from '@/components/FreeShippingProximityNudge'
@@ -210,6 +214,7 @@ export default function CheckoutPage() {
   // Restrict letter services when merchandise or total packed weight requires a parcel.
   // Canonical store products take precedence over cart snapshots.
   const allShippingOptions = getActiveShippingOptions()
+  const trackedLetterListPrice = resolveTrackedLetterListPrice(allShippingOptions)
   const shippingLines = cart.map((item) => {
     const product = products.find((row) => row.id === item.product.id) || item.product
     return {
@@ -1388,10 +1393,17 @@ export default function CheckoutPage() {
                   <p className="mt-1 text-xs leading-relaxed">
                     1–3 Market S Single Item packs at 20 mm / 500 g or under can ship as a letter.
                     Extra sticker items can share that letter. Untracked letter is the lowest cost;{' '}
-                    <strong>Tracked Letter</strong> (~$8.10 AusPost) includes tracking — preferred
-                    for one higher-value pack (e.g. 1+1 or 3-pack) when not registered as Family
-                    Bundle. Two or more of those higher-value packs require Parcel Post. Parcel
-                    Post remains available if you prefer a parcel.
+                    {trackedLetterListPrice == null ? (
+                      <>Parcel Post includes tracking if you need it. Parcel Post remains available if you prefer a parcel.</>
+                    ) : (
+                      <>
+                        <strong>Tracked Letter</strong>
+                        {trackedLetterCheckoutPriceHint(trackedLetterListPrice)} includes tracking — preferred
+                        for one higher-value pack (e.g. 1+1 or 3-pack) when not registered as Family
+                        Bundle. Two or more of those higher-value packs require Parcel Post. Parcel
+                        Post remains available if you prefer a parcel.
+                      </>
+                    )}
                   </p>
                 </div>
               )}

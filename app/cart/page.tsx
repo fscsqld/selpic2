@@ -39,6 +39,10 @@ import MarketSBundleUpsell from '@/components/MarketSBundleUpsell'
 import FreeShippingProximityNudge from '@/components/FreeShippingProximityNudge'
 import { getMarketSBundleUpsellOffers } from '@/lib/marketSBundleUpsell'
 import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
+import {
+  marketSUntrackedLetterCartEstimateCopy,
+  resolveTrackedLetterListPrice,
+} from '@/lib/shipping/trackedLetterCustomerCopy'
 import { getStorefrontAvailablePurchaseQty } from '@/lib/likedProductStock'
 import { repairCartLinesAgainstCatalog } from '@/lib/cartLinePriceRepair'
 import { isMixedLabelsProduct } from '@/lib/mixedLabelsProduct'
@@ -88,6 +92,7 @@ export default function CartPage() {
   })
   const shippingRequirement = getCartShippingRequirement(shippingLines)
   const allShippingOptions = getActiveShippingOptions()
+  const trackedLetterListPrice = resolveTrackedLetterListPrice(allShippingOptions)
   // Same cast as checkout: merge may inject Market S synthetic letter row.
   const shippingOptions = mergeShippingOptionsForCart(
     allShippingOptions,
@@ -881,7 +886,7 @@ export default function CartPage() {
                     {shippingRequirement.allowUntrackedMaskLetter
                       ? preferTrackedLetter || freeTrackedDefault
                         ? 'Tracked Letter is the default estimate and includes tracking. Extra sticker items can share this letter. One higher-value pack (1+1 or 3-pack) can still ship as a letter. Two or more of those packs require Parcel Post. Untracked letter and Parcel Post are still available at checkout for this cart.'
-                        : 'Untracked letter is the default estimate for 1–3 Market S Single Item packs at 20 mm / 500 g or under. Extra sticker items can share that letter. Tracked Letter (~$8.10) and Parcel Post are available at checkout.'
+                        : marketSUntrackedLetterCartEstimateCopy(trackedLetterListPrice)
                       : shippingRequirement.requiresParcel
                       ? `Parcel Post is the default estimate because this cart contains parcel-class goods, a Family Bundle, 2+ higher-value Single Item packs, 4+ mask singles, or exceeds the 500 g / 20 mm letter limit (estimated ${shippingRequirement.totalWeightGrams} g).`
                       : freeTrackedDefault
