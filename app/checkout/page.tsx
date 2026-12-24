@@ -1783,7 +1783,7 @@ export default function CheckoutPage() {
                         </span>
                         {hotGoodsDiscountPct !== undefined && (
                           <span className="px-2 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                            Market S / Phonecase: {hotGoodsDiscountPct}% off
+                            Market S / Phone Cases: {hotGoodsDiscountPct}% off
                           </span>
                         )}
                       </div>

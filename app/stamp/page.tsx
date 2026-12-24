@@ -12,6 +12,7 @@ import SeoProductJsonLd from '@/components/SeoProductJsonLd'
 import Link from 'next/link'
 import { getCustomizationPath, isCustomizationRequired } from '@/lib/productCustomization'
 import { resolveCategoryHubHeroCopy } from '@/lib/marketSHeroCopy'
+import { formatReviewCountLabel } from '@/lib/reviewCountLabel'
 
 const StampProductImage = ({ src, alt, className }: { src: string; alt: string; className?: string }) => {
   const [actualSrc, setActualSrc] = useState<string>(src)
@@ -586,7 +587,7 @@ export default function StampPage() {
                     ))}
                   </div>
                   <span className="text-sm text-gray-600 ml-2">
-                    {product.rating} ({product.reviews} reviews)
+                    {product.rating} ({formatReviewCountLabel(product.reviews)})
                   </span>
                 </div>
 

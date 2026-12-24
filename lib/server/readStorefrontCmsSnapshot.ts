@@ -9,6 +9,10 @@ import type { CategoryItem, ContentItem, HeroSlide, HeroSliderSettings } from '@
 import { migrateMarketSNamingContentItems } from '@/lib/marketSNamingCopy'
 import type { StickersCollectionCmsRow } from '@/lib/stickersCollectionSeo'
 import type { StorefrontHomeCmsSnapshot } from '@/lib/storefrontHomeCms'
+import {
+  selectHotGoodsHubCms,
+  type HotGoodsHubCmsSnapshot,
+} from '@/lib/hotGoodsHubCms'
 
 let cmsSnapshotAnonClient: SupabaseClient | null = null
 
@@ -91,4 +95,13 @@ export async function readStorefrontHomeCmsSnapshot(): Promise<StorefrontHomeCms
     return null
   }
   return snapshot
+}
+
+/** Market S hub hero copy for /hot-goods first HTML. Does not read homepage heroSlides. */
+export async function readStorefrontHotGoodsHubCms(): Promise<HotGoodsHubCmsSnapshot> {
+  const obj = await readStorefrontCmsValue()
+  return selectHotGoodsHubCms({
+    categoryHeroSlides: obj?.categoryHeroSlides,
+    categoryItems: obj?.categoryItems,
+  })
 }

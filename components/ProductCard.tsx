@@ -21,6 +21,7 @@ import { isProductOutOfStock } from '@/lib/likedProductStock'
 import { resolveStorefrontImageSrc } from '@/lib/optimizeStorefrontImageUrl'
 import ProductLikeButton from '@/components/ProductLikeButton'
 import { storefrontCategoryLabel } from '@/lib/storefrontCategoryLabel'
+import { formatReviewCountLabel } from '@/lib/reviewCountLabel'
 
 export type { ProductCardImageLayout }
 
@@ -343,7 +344,7 @@ export default function ProductCard({
                   ))}
                 </div>
                 <span className="text-sm text-gray-600 ml-2">
-                  {(product.rating as number).toFixed(1)} ({reviewCount} reviews)
+                  {(product.rating as number).toFixed(1)} ({formatReviewCountLabel(reviewCount)})
                 </span>
               </div>
             ) : null}

@@ -14,6 +14,8 @@ import { resolveMarketSHeroCopy } from '@/lib/marketSHeroCopy'
 import { isMarketSCatalogProduct, marketSSubcategoryIcon } from '@/lib/marketSSubcategory'
 import { useStorefrontProducts } from '@/lib/useStorefrontProducts'
 import type { Product } from '@/lib/store'
+import type { CategoryHeroSlide } from '@/lib/contentStore'
+import { formatReviewCountLabel } from '@/lib/reviewCountLabel'
 import { productCardHasCatalogRating } from '@/lib/productCardImageLayout'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 import {
@@ -135,9 +137,15 @@ function mapMarketSProducts(products: Product[]): MarketSProduct[] {
 export default function HotGoodsClient({
   initialProducts = [],
   initialShippingOptions,
+  initialHeroSlides = [],
+  initialCategoryTitle = 'Market S',
+  initialCategoryDescription = '',
 }: {
   initialProducts?: Product[]
   initialShippingOptions?: MerchantShippingOptionLike[]
+  initialHeroSlides?: CategoryHeroSlide[]
+  initialCategoryTitle?: string
+  initialCategoryDescription?: string
 }) {
   const { products: storeProducts, addToCart } = useStore()
   const products = useStorefrontProducts(initialProducts)
@@ -178,18 +186,18 @@ export default function HotGoodsClient({
   
   // 카테고리별 Hero Slide 가져오기
   const categoryHeroSlides = React.useMemo(() => {
-    if (!isMounted || !contentHydrated) {
-      return []
+    if (!contentHydrated) {
+      return initialHeroSlides
     }
     return getActiveCategoryHeroSlides('hot-goods')
-  }, [allCategoryHeroSlides, getActiveCategoryHeroSlides, isMounted, contentHydrated])
+  }, [allCategoryHeroSlides, getActiveCategoryHeroSlides, contentHydrated, initialHeroSlides])
   
   // 카테고리 정보 가져오기
   const categoryInfo = React.useMemo(() => {
-    if (!isMounted || !contentHydrated) {
+    if (!contentHydrated) {
       return {
-        title: 'Market S',
-        description: '',
+        title: (initialCategoryTitle || '').trim() || 'Market S',
+        description: (initialCategoryDescription || '').trim(),
       }
     }
     const activeCategories = getActiveCategoryItems()
@@ -198,7 +206,13 @@ export default function HotGoodsClient({
       title: (marketSCategory?.title || '').trim() || 'Market S',
       description: (marketSCategory?.description || '').trim(),
     }
-  }, [isMounted, contentHydrated, categoryItems, getActiveCategoryItems])
+  }, [
+    contentHydrated,
+    categoryItems,
+    getActiveCategoryItems,
+    initialCategoryTitle,
+    initialCategoryDescription,
+  ])
   
   // 🆕 현재 슬라이드 인덱스 상태 관리
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0)
@@ -819,7 +833,7 @@ export default function HotGoodsClient({
                     ))}
                   </div>
                   <span className="text-sm text-gray-600 ml-2">
-                    {product.rating} ({product.reviews} reviews)
+                    {product.rating} ({formatReviewCountLabel(product.reviews)})
                   </span>
                 </div>
                 ) : null}

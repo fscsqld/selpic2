@@ -9,23 +9,33 @@ import { getStickerFonts, getEffectiveFont } from '@/lib/fontList'
 import { Type, Palette, Package, ShoppingCart, ArrowRight, Minus, Plus } from 'lucide-react'
 import Header from '@/components/Header'
 import { canMutateStorefrontCart, cartNotReadyMessage } from '@/lib/cartMutateReady'
-// Suspense wrapper for useSearchParams
+
+function BundleCustomizeSearchParamsSync({
+  onProductId,
+}: {
+  onProductId: (productId: string | null) => void
+}) {
+  const searchParams = useSearchParams()
+
+  useEffect(() => {
+    onProductId(searchParams.get('product'))
+  }, [searchParams, onProductId])
+
+  return null
+}
+
 export default function BundleCustomizePage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}>
-      <BundleCustomizeContent />
-    </Suspense>
-  )
+  return <BundleCustomizeContent />
 }
 
 function BundleCustomizeContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
   const { products, addToCart } = useStore()
   const { isLoggedIn, isDemo } = useUserAuth()
   const { t } = useTranslation()
   
   const [isMounted, setIsMounted] = useState(false)
+  const [urlProductId, setUrlProductId] = useState<string | null>(null)
   const [bundleProduct, setBundleProduct] = useState<Product | null>(null)
   const [isAddingToCart, setIsAddingToCart] = useState(false)
   const [orderQuantity, setOrderQuantity] = useState(1)
@@ -51,10 +61,14 @@ function BundleCustomizeContent() {
     setIsMounted(true)
   }, [])
 
+  const applyProductId = useCallback((productId: string | null) => {
+    setUrlProductId(productId)
+  }, [])
+
   useEffect(() => {
     if (!isMounted) return
     
-    const productId = searchParams.get('product')
+    const productId = urlProductId
     
     if (productId && products.length > 0) {
       const product = products.find(p => p.id === productId && p.isBundle)
@@ -83,7 +97,7 @@ function BundleCustomizeContent() {
         // Phone Cases는 커스터마이징 불가하므로 상태 초기화 불필요
       }
     }
-  }, [searchParams, products, isMounted])
+  }, [urlProductId, products, isMounted])
 
   const fonts = ['Arial', 'Helvetica', 'Times New Roman', 'Courier', 'Georgia', 'Verdana', 'Comic Sans MS', 'Impact']
   const stickerFonts = getStickerFonts()
@@ -356,17 +370,22 @@ function BundleCustomizeContent() {
     }
   }
 
+  const searchParamsSync = (
+    <Suspense fallback={null}>
+      <BundleCustomizeSearchParamsSync onProductId={applyProductId} />
+    </Suspense>
+  )
+
   if (!isMounted) {
     return (
       <div className="min-h-screen bg-gray-50">
+        {searchParamsSync}
         <Header />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          <div className="flex items-center justify-center min-h-[400px]">
-            <div className="text-center">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-              <p className="text-gray-600">Loading...</p>
-            </div>
-          </div>
+          <h1 className="text-4xl font-bold text-gray-900 mb-2">📦 Bundle Customization</h1>
+          <p className="text-gray-600">
+            Customize each item in your bundle. Each product can have different text, font, and color.
+          </p>
         </div>
       </div>
     )
@@ -375,8 +394,10 @@ function BundleCustomizeContent() {
   if (!bundleProduct || !bundleProduct.bundleItems) {
     return (
       <div className="min-h-screen bg-gray-50">
+        {searchParamsSync}
         <Header />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <h1 className="text-4xl font-bold text-gray-900 mb-2">📦 Bundle Customization</h1>
           <div className="text-center py-12">
             <p className="text-gray-500">Bundle product not found.</p>
           </div>
@@ -392,6 +413,7 @@ function BundleCustomizeContent() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      {searchParamsSync}
       <Header />
       
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

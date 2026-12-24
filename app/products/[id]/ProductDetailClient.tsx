@@ -24,6 +24,7 @@ import { isMarketSCatalogProduct } from '@/lib/marketSSubcategory'
 import { MARKET_S_HYGIENE_PDP } from '@/lib/marketSHygieneCopy'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
+import { formatReviewCountLabel } from '@/lib/reviewCountLabel'
 import {
   formatPreorderShipsFromLabel,
   getMarketSPreorderPurchaseLimit,
@@ -403,7 +404,7 @@ export default function ProductDetailClient({
                   ))}
                 </div>
                 <span className="text-sm text-gray-600 ml-2">
-                  {product.rating} ({product.reviews || 0} reviews)
+                  {product.rating} ({formatReviewCountLabel(product.reviews || 0)})
                 </span>
               </div>
             ) : null}

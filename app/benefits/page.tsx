@@ -125,7 +125,7 @@ export default function BenefitsPage() {
                 <tr>
                   <th className="px-4 py-3 text-left">Grade</th>
                   <th className="px-4 py-3 text-left">Stickers/Stamps</th>
-                  <th className="px-4 py-3 text-left">Market S / Phonecase</th>
+                  <th className="px-4 py-3 text-left">Market S / Phone Cases</th>
                   <th className="px-4 py-3 text-left">Free Shipping</th>
                   <th className="px-4 py-3 text-left">Min Purchase</th>
                   <th className="px-4 py-3 text-left">Promo Stacking</th>
@@ -251,7 +251,7 @@ export default function BenefitsPage() {
               <p className="text-gray-700">Please note how category discounts are applied at checkout:</p>
               <ul className="list-disc list-inside text-xs sm:text-sm text-gray-700 space-y-1 mt-1">
                 <li><span className="font-semibold">Base Discount:</span> The standard VIP discount (e.g., 50% for VVIP) is primarily applied to Stickers/Stamps products.</li>
-                <li><span className="font-semibold">Category-Specific Discount:</span> A separate, lower discount rate (e.g., 10% for VVIP) is applied to the Phonecase and Market S categories.</li>
+                <li><span className="font-semibold">Category-Specific Discount:</span> A separate, lower discount rate (e.g., 10% for VVIP) is applied to the Phone Cases and Market S categories.</li>
               </ul>
             </div>
             <div>
