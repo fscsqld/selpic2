@@ -29,7 +29,10 @@ import {
   shouldSuppressOrderMerchSizeChip,
 } from '@/lib/mixedLabelsCartDisplay'
 import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
-import { formatGstIncludedAud } from '@/lib/checkout/gstInclusive'
+import {
+  formatGstIncludedOnMerchandise,
+  merchandiseDiscountFromOrder,
+} from '@/lib/checkout/gstInclusive'
 
 export default function OrderDetailPage() {
   const params = useParams<{ orderId: string }>()
@@ -380,7 +383,7 @@ export default function OrderDetailPage() {
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Summary</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between"><span>Subtotal</span><span>${order.subtotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span>{t('checkout.gstInclude')}</span><span>{formatGstIncludedAud(order.total, order.gst)}</span></div>
+                <div className="flex justify-between"><span>{t('checkout.gstInclude')}</span><span>{formatGstIncludedOnMerchandise(order.subtotal, merchandiseDiscountFromOrder(order))}</span></div>
                 <div className="flex justify-between"><span>Shipping</span><span>${order.shippingPrice.toFixed(2)}</span></div>
                 {order.paymentFee && order.paymentFee > 0 && (
                   <div className="flex justify-between"><span>Payment Fee</span><span>${order.paymentFee.toFixed(2)}</span></div>

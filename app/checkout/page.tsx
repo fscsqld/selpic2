@@ -25,7 +25,7 @@ import AustralianAddressForm, { AddressData } from '@/components/AustralianAddre
 import { getStorefrontLinePriceBreakdown, getStorefrontLineUnitPrice } from '@/lib/storefrontLinePrice'
 import { isValidAuPhone } from '@/lib/phone'
 import { getPaymentFee } from '@/lib/checkout/paymentFee'
-import { formatGstIncludedAud } from '@/lib/checkout/gstInclusive'
+import { formatGstIncludedOnMerchandise } from '@/lib/checkout/gstInclusive'
 import {
   computePromoDiscountForCart,
   formatPromoCustomerOffer,
@@ -1174,8 +1174,14 @@ export default function CheckoutPage() {
   const subtotal: number = calculateSubtotal()
   const shipping: number = getShippingPrice(selectedShipping)
   const total: number = calculateTotal()
-  // GST is included in the payable total; display only — do not add tax again.
-  const gstIncludedLabel: string = formatGstIncludedAud(total)
+  const selectedPaymentOptionForGst = paymentOptions.find(opt => opt.type === paymentMethod)
+  const paymentFeeForGst = selectedPaymentOptionForGst
+    ? getPaymentFee(selectedPaymentOptionForGst, subtotal)
+    : 0
+  // Discount applies to goods only. Infer it from the same payable total checkout already uses.
+  const merchandiseDiscountForGst = Math.max(0, subtotal + shipping + paymentFeeForGst - total)
+  // GST is included in merchandise after discounts; shipping/fees stay out. Display only.
+  const gstIncludedLabel: string = formatGstIncludedOnMerchandise(subtotal, merchandiseDiscountForGst)
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50">
