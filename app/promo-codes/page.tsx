@@ -17,14 +17,12 @@ export default function PromoCodesPage() {
   const { user } = useUserAuth()
   const [codes, setCodes] = useState<GamePromoEntry[]>([])
   const [filteredCodes, setFilteredCodes] = useState<GamePromoEntry[]>([])
-  const [isLoaded, setIsLoaded] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
 
   useEffect(() => {
     const entries = loadGamePromoEntries(user?.id)
     setCodes(entries)
-    setIsLoaded(true)
   }, [user?.id])
 
   useEffect(() => {
@@ -151,11 +149,7 @@ export default function PromoCodesPage() {
             )}
           </header>
 
-          {!isLoaded ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-300">
-              Loading...
-            </div>
-          ) : codes.length === 0 ? (
+          {codes.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-300 space-y-3">
               <p>No promo codes from the game yet.</p>
               <p>

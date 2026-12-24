@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import NextImage from 'next/image'
 import { useStore, Product } from '@/lib/store'
@@ -14,13 +14,23 @@ import CustomDesignStudioPreview from '@/components/CustomDesignStudioPreview'
 import { isStampsCheckoutEnabled } from '@/lib/stampsCommerce'
 import { TWO_LINE_SURCHARGE_DEFAULT as DEFAULT_TWO_LINE_SURCHARGE } from '@/lib/orderCustomizationSurcharge'
 import { canMutateStorefrontCart, cartNotReadyMessage } from '@/lib/cartMutateReady'
-// Suspense wrapper for useSearchParams
+
+function CustomDesignSearchParamsSync({
+  onParams,
+}: {
+  onParams: (productId: string | null, categoryParam: string | null) => void
+}) {
+  const searchParams = useSearchParams()
+
+  useEffect(() => {
+    onParams(searchParams.get('product'), searchParams.get('category'))
+  }, [searchParams, onParams])
+
+  return null
+}
+
 export default function CustomDesignPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading...</div>}>
-      <CustomDesignContent />
-    </Suspense>
-  )
+  return <CustomDesignContent />
 }
 
 const DEFAULT_BG_IMAGE = '/images/STICKER1.jpg'
@@ -31,8 +41,9 @@ const twoLineMaxChars = 18
 
 function CustomDesignContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
   const { products, addToCart } = useStore()
+  const [urlProductId, setUrlProductId] = useState<string | null>(null)
+  const [urlCategory, setUrlCategory] = useState<string | null>(null)
   const { isLoggedIn, isDemo, user } = useUserAuth()
   const { t } = useTranslation()
   const categoryItems = useContentStore(s => s.categoryItems)
@@ -77,23 +88,28 @@ function CustomDesignContent() {
     }
   }, [])
 
+  const applySearchParams = useCallback(
+    (productId: string | null, categoryParam: string | null) => {
+      setUrlProductId(productId)
+      setUrlCategory(categoryParam)
+    },
+    []
+  )
+
   useEffect(() => {
-    const productId = searchParams.get('product')
-    const categoryParam = searchParams.get('category')
-    
-    if (categoryParam) {
-      setProductCategory(categoryParam)
+    if (urlCategory) {
+      setProductCategory(urlCategory)
     }
-    
-    if (productId && products.length > 0) {
-      const product = products.find(p => p.id === productId)
+
+    if (urlProductId && products.length > 0) {
+      const product = products.find(p => p.id === urlProductId)
       if (product) {
         setSelectedProduct(product)
         setProductCategory(product.category)
         setCustomText(`${product.name}\nCustom Text`)
       }
     }
-  }, [searchParams, products])
+  }, [urlProductId, urlCategory, products])
 
   // 필터 변경 시 카테고리 업데이트
   useEffect(() => {
@@ -438,6 +454,9 @@ function CustomDesignContent() {
 
   return (
     <div className="min-h-screen relative">
+      <Suspense fallback={null}>
+        <CustomDesignSearchParamsSync onParams={applySearchParams} />
+      </Suspense>
       {/* Background Image (Custom Design 카테고리와 동일) */}
       <div 
         className="fixed inset-0 bg-cover bg-center bg-no-repeat"
