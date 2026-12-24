@@ -25,6 +25,7 @@ import AustralianAddressForm, { AddressData } from '@/components/AustralianAddre
 import { getStorefrontLinePriceBreakdown, getStorefrontLineUnitPrice } from '@/lib/storefrontLinePrice'
 import { isValidAuPhone } from '@/lib/phone'
 import { getPaymentFee } from '@/lib/checkout/paymentFee'
+import { formatGstIncludedAud } from '@/lib/checkout/gstInclusive'
 import {
   computePromoDiscountForCart,
   formatPromoCustomerOffer,
@@ -1171,10 +1172,10 @@ export default function CheckoutPage() {
   }
 
   const subtotal: number = calculateSubtotal()
-  // GST included in subtotal: compute as subtotal - (subtotal / 1.1) for better precision
-  const gstIncluded: number = subtotal - subtotal / 1.1
   const shipping: number = getShippingPrice(selectedShipping)
   const total: number = calculateTotal()
+  // GST is included in the payable total; display only — do not add tax again.
+  const gstIncludedLabel: string = formatGstIncludedAud(total)
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50">
@@ -1776,14 +1777,14 @@ export default function CheckoutPage() {
                     <div className="mt-2 text-xs font-medium space-y-1">
                       <div className="flex flex-wrap gap-2 items-center">
                         <span className="px-2 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-100">
-                          Stickers/Stamps: {baseDiscountPct}% off
+                          Stickers: {baseDiscountPct}% off
                           {minPurchaseAmount && minPurchaseAmount > 0 && (
                             <span className="ml-1 text-purple-600">min ${minPurchaseAmount.toFixed(0)}</span>
                           )}
                         </span>
                         {hotGoodsDiscountPct !== undefined && (
                           <span className="px-2 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                            Market S / Phone Cases: {hotGoodsDiscountPct}% off
+                            Market S: {hotGoodsDiscountPct}% off
                           </span>
                         )}
                       </div>
@@ -1805,7 +1806,7 @@ export default function CheckoutPage() {
                 
                 <div className="flex justify-between">
                   <span className="text-gray-600">{t('checkout.tax')} <span className="text-xs text-gray-500">({t('checkout.included')})</span></span>
-                  <span className="font-medium">$0.00</span>
+                  <span className="font-medium">{gstIncludedLabel}</span>
                 </div>
                 
                  <div className="flex justify-between">

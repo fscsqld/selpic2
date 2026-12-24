@@ -838,7 +838,7 @@ export default function CartPage() {
                     <div className="flex flex-col">
                       <span className="text-purple-600 font-medium text-sm">VIP {vipGradeName} Discount</span>
                       <span className="text-xs text-gray-500 mt-0.5">
-                        {baseDiscountPct > 0 && `Stickers/Stamps: ${baseDiscountPct}% off`}
+                        {baseDiscountPct > 0 && `Stickers: ${baseDiscountPct}% off`}
                         {hotGoodsDiscountPct !== undefined && baseDiscountPct > 0 && ' • '}
                         {hotGoodsDiscountPct !== undefined && `Market S: ${hotGoodsDiscountPct}% off`}
                       </span>

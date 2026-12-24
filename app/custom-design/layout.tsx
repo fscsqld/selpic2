@@ -8,10 +8,10 @@ import {
 
 export const metadata: Metadata = buildPublicMetadata({
   path: '/custom-design',
-  title: 'Custom Design Service',
+  title: 'Custom Design Studio',
   description:
-    'Work with Selpic custom design services to turn your ideas into ready-to-print sticker and merchandise designs with practical guidance.',
-  keywords: ['custom design service', 'sticker artwork help', 'design to print'],
+    'Personalise Selpic name stickers in Custom Design Studio and preview your proof before you buy.',
+  keywords: ['custom design studio', 'custom design', 'sticker artwork help', 'design to print'],
 })
 
 export default function CustomDesignLayout({ children }: { children: React.ReactNode }) {

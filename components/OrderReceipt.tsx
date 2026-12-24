@@ -11,6 +11,7 @@ import {
   productNameMapFromOrderItems,
   resolvePromoOfferFromCodes,
 } from '@/lib/checkout/promoCheckoutDiscount'
+import { formatGstIncludedAud } from '@/lib/checkout/gstInclusive'
 
 interface OrderReceiptProps {
   order: {
@@ -54,6 +55,7 @@ interface OrderReceiptProps {
       price: number
     }
     createdAtIso: string
+    gst?: number
   }
 }
 
@@ -400,7 +402,7 @@ export default function OrderReceipt({ order }: OrderReceiptProps) {
           </div>
           <div className="flex justify-between">
             <span className="text-gray-600">GST(include)</span>
-            <span className="font-medium">$0.00</span>
+            <span className="font-medium">{formatGstIncludedAud(order.total, order.gst)}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-gray-600">{T.shipping}</span>

@@ -1,6 +1,6 @@
 /**
  * Market S authorised supply brands (CMS list).
- * Hub trust strip + PDP/card badges match product.brand by normalised name — not DermaFirm-only.
+ * Hub trust strip + PDP/card badges match product.brand by normalised name — not a single hardcoded brand.
  */
 
 export interface MarketSAuthorisedBrand {
@@ -27,7 +27,7 @@ export function createDefaultMarketSAuthorisedBrands(): MarketSAuthorisedBrand[]
   return [
     {
       id: MARKET_S_AUTHORISED_BRAND_SEED_ID,
-      name: 'DermaFirm',
+      name: 'DERMAFIX',
       tagline: 'Official authorised partner in Australia',
       logoUrl: '',
       linkUrl: '',
@@ -39,7 +39,7 @@ export function createDefaultMarketSAuthorisedBrands(): MarketSAuthorisedBrand[]
   ]
 }
 
-/** Collapse brand names for matching (Derma Firm / dermafirm / DermaFirm). */
+/** Collapse brand names for matching (Derma Fix / dermafix / DERMAFIX). */
 export function normalizeMarketSBrandKey(name: string | null | undefined): string {
   return String(name || '')
     .toLowerCase()

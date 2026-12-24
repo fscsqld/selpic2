@@ -8,6 +8,13 @@ import NewsletterForm from '@/components/NewsletterForm'
 import { HeaderLogoImage } from '@/components/Header'
 import { pickLogoImageItem } from '@/lib/pickLogoImageItem'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
+import {
+  FOOTER_COMPANY_DESCRIPTION_FALLBACK,
+  FOOTER_HELP_LINK_SLOTS,
+  FOOTER_QUICK_LINK_SLOTS,
+  prepareStorefrontFooterHelpLinks,
+  prepareStorefrontFooterQuickLinks,
+} from '@/lib/storefrontFooterLinks'
 
 export default function Footer() {
   const {
@@ -34,7 +41,7 @@ export default function Footer() {
   const companyName = getContent('Company Name', 'Selpic')
   const companyDescription = getContent(
     'Company Description',
-    'We deliver premium custom products with clear proofs, seamless setup, and fast Australia-wide shipping.'
+    FOOTER_COMPANY_DESCRIPTION_FALLBACK
   )
   const newsletterTitle = getContent('Newsletter Title', 'Newsletter')
   const newsletterDescription = getContent('Newsletter Description', 'Subscribe to our newsletter for updates.')
@@ -43,30 +50,18 @@ export default function Footer() {
   const quickLinksTitle = getContent('Quick Links Title', 'Quick Links')
   const helpLinksTitle = getContent('Help/Useful Links Title', 'Useful Links')
 
-  const quickLinks = useMemo(() => ([
-    getLink('Quick Links Item 1', '/terms', 'Terms & Conditions'),
-    getLink('Quick Links Item 2', '/privacy', 'Privacy'),
-    getLink('Quick Links Item 3', '/refund', 'Refund Policy'),
-    getLink('Quick Links Item 4', '', ''),
-    getLink('Quick Links Item 5', '', ''),
-  ].filter(link => link.label && link.url)), [contentHydrated, contentItems])
+  const quickLinks = useMemo(() => prepareStorefrontFooterQuickLinks(
+    FOOTER_QUICK_LINK_SLOTS.map((slot) =>
+      getLink(`Quick Links Item ${slot.index}`, slot.url, slot.label)
+    )
+  ), [contentHydrated, contentItems])
 
   const helpLinks = useMemo(() => {
-    const links = [
-      getLink('Help Links Item 1', '/help', 'Help Centre'),
-      getLink('Help Links Item 2', '/about', 'About Us'),
-      getLink('Help Links Item 3', '/about', 'About Us'),
-    ]
+    const links = FOOTER_HELP_LINK_SLOTS.map((slot) =>
+      getLink(`Help Links Item ${slot.index}`, slot.url, slot.label)
+    )
     // Keep School Fundraising only under Community / Partnerships (avoid duplicate)
-    const seen = new Set<string>()
-    return links.filter((link) => {
-      if (!link.label || !link.url) return false
-      if (link.url === '/fundraising' || /fundraising|benefits|promo codes/i.test(link.label)) return false
-      const key = `${link.label}|${link.url}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
+    return prepareStorefrontFooterHelpLinks(links)
   }, [contentHydrated, contentItems])
 
   const logoItem = pickLogoImageItem(contentItems)

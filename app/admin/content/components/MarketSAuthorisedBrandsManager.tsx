@@ -144,7 +144,7 @@ export default function MarketSAuthorisedBrandsManager() {
         {sorted.length === 0 ? (
           <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-6 py-10 text-center text-gray-500">
             <p className="font-medium">No authorised brands yet</p>
-            <p className="text-sm mt-1">Add DermaFirm or the next supply partner to show the hub trust strip.</p>
+            <p className="text-sm mt-1">Add DERMAFIX or the next supply partner to show the hub trust strip.</p>
           </div>
         ) : (
           sorted.map((brand) => (
@@ -239,7 +239,7 @@ export default function MarketSAuthorisedBrandsManager() {
                   value={form.name}
                   onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
-                  placeholder="e.g. DermaFirm"
+                  placeholder="e.g. DERMAFIX"
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   Must match the product Brand field (spacing/case tolerant).

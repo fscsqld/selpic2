@@ -11,24 +11,26 @@ import {
 
 describe('Market S authorised brands', () => {
   it('normalises brand keys so spacing and case still match', () => {
-    expect(normalizeMarketSBrandKey('DermaFirm')).toBe('dermafirm')
-    expect(normalizeMarketSBrandKey('Derma Firm')).toBe('dermafirm')
-    expect(normalizeMarketSBrandKey('  DERMA-FIRM ')).toBe('dermafirm')
+    expect(normalizeMarketSBrandKey('DERMAFIX')).toBe('dermafix')
+    expect(normalizeMarketSBrandKey('Derma Fix')).toBe('dermafix')
+    expect(normalizeMarketSBrandKey('  DERMA-FIX ')).toBe('dermafix')
     expect(normalizeMarketSBrandKey('')).toBe('')
   })
 
   it('matches product.brand against active authorised rows only', () => {
     const brands = createDefaultMarketSAuthorisedBrands()
-    expect(isAuthorisedMarketSBrand(brands, 'Derma Firm')).toBe(true)
-    expect(findAuthorisedMarketSBrand(brands, 'dermafirm')?.name).toBe('DermaFirm')
+    expect(isAuthorisedMarketSBrand(brands, 'Derma Fix')).toBe(true)
+    expect(isAuthorisedMarketSBrand(brands, 'DermaFix')).toBe(true)
+    expect(findAuthorisedMarketSBrand(brands, 'dermafix')?.name).toBe('DERMAFIX')
 
     brands[0].isActive = false
-    expect(isAuthorisedMarketSBrand(brands, 'DermaFirm')).toBe(false)
+    expect(isAuthorisedMarketSBrand(brands, 'DERMAFIX')).toBe(false)
   })
 
   it('does not treat a different brand as authorised', () => {
     const brands = createDefaultMarketSAuthorisedBrands()
     expect(isAuthorisedMarketSBrand(brands, 'Some Other Brand')).toBe(false)
+    expect(isAuthorisedMarketSBrand(brands, 'DermaFirm')).toBe(false)
     expect(isAuthorisedMarketSBrand(brands, '')).toBe(false)
   })
 
@@ -69,7 +71,7 @@ describe('Market S authorised brands', () => {
   it('seeds defaults when the CMS key was never stored; keeps explicit empty', () => {
     const seeded = ensureMarketSAuthorisedBrands(undefined, false)
     expect(seeded.length).toBe(1)
-    expect(seeded[0].name).toBe('DermaFirm')
+    expect(seeded[0].name).toBe('DERMAFIX')
 
     expect(ensureMarketSAuthorisedBrands([], true)).toEqual([])
   })

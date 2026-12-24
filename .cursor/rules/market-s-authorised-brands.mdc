@@ -2,7 +2,7 @@
 
 ## Invariant
 
-Trust marketing for supply partners is a **CMS list** (`marketSAuthorisedBrands` in `storefront_cms`), not DermaFirm-only hardcoding and not a long homepage Category Description.
+Trust marketing for supply partners is a **CMS list** (`marketSAuthorisedBrands` in `storefront_cms`), not a single hardcoded brand and not a long homepage Category Description. Default seed name is `DERMAFIX` (must match sold SKU `product.brand`).
 
 ## Surfaces
 

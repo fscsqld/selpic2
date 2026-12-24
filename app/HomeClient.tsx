@@ -22,6 +22,13 @@ import {
   type StorefrontHomeCmsSnapshot,
 } from '@/lib/storefrontHomeCms'
 import type { Product } from '@/lib/store'
+import {
+  FOOTER_COMPANY_DESCRIPTION_FALLBACK,
+  FOOTER_HELP_LINK_SLOTS,
+  FOOTER_QUICK_LINK_SLOTS,
+  prepareStorefrontFooterHelpLinks,
+  prepareStorefrontFooterQuickLinks,
+} from '@/lib/storefrontFooterLinks'
 
 type CategoryItemWithType = CategoryItem & { categoryType?: string }
 
@@ -1099,31 +1106,19 @@ export default function HomeClient({
   }, [footerContent])
 
   const quickLinks = useMemo(() => {
-    const links = [
-      getFooterLink('Quick Links Item 1', '/stickers', 'Stickers'),
-      getFooterLink('Quick Links Item 2', '/custom-design', 'Customize'),
-      getFooterLink('Quick Links Item 3', '/about', 'About Us'),
-      getFooterLink('Quick Links Item 4', '/contact', 'Contact'),
-      getFooterLink('Quick Links Item 5', '', ''),
-    ]
-    return links.filter(link => link.label && link.url)
+    const links = FOOTER_QUICK_LINK_SLOTS.map((slot) =>
+      getFooterLink(`Quick Links Item ${slot.index}`, slot.url, slot.label)
+    )
+    return prepareStorefrontFooterQuickLinks(links)
   }, [getFooterLink, footerContent])
 
   const helpLinks = useMemo(() => {
-    const links = [
-      getFooterLink('Help Links Item 1', '/help', 'Help Center'),
-      getFooterLink('Help Links Item 2', '/about', 'About Us'),
-      getFooterLink('Help Links Item 3', '/privacy', 'Privacy Policy'),
-      getFooterLink('Help Links Item 4', '/terms', 'Terms and Conditions'),
-      getFooterLink('Help Links Item 5', '/refund', 'Refund Policy'),
-    ]
-    // School Fundraising lives only under Community / Partnerships
-    return links.filter(
-      (link) =>
-        Boolean(link.label && link.url) &&
-        link.url !== '/fundraising' &&
-        !/fundraising|benefits|promo codes/i.test(link.label)
+    const links = FOOTER_HELP_LINK_SLOTS.map((slot) =>
+      getFooterLink(`Help Links Item ${slot.index}`, slot.url, slot.label)
     )
+    // School Fundraising lives only under Community / Partnerships.
+    // Promo Codes stay off the footer; Benefits is the public loyalty page.
+    return prepareStorefrontFooterHelpLinks(links)
   }, [getFooterLink, footerContent])
 
   // 디버깅: Footer content 확인
@@ -2203,7 +2198,7 @@ export default function HomeClient({
               </h3>
             )}
             <p className="text-gray-300">
-              {footerContent.find(item => item.title === 'Company Description')?.content || 'Your digital sticker journey starts here. Customize and print your own stickers with ease.'}
+              {footerContent.find(item => item.title === 'Company Description')?.content || FOOTER_COMPANY_DESCRIPTION_FALLBACK}
             </p>
             <p className="text-gray-300 text-xs mt-2 whitespace-pre-line">
               {`ABN: ${COMPANY_LEGAL.abn}\nACN: ${COMPANY_LEGAL.acn}`}

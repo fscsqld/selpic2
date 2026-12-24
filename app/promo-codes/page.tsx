@@ -79,7 +79,7 @@ export default function PromoCodesPage() {
             <div className="space-y-2">
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight flex items-center gap-3">
                 <Ticket className="w-8 h-8 text-sky-400" />
-                Game Promo Codes
+                Promo Codes
               </h1>
               <p className="text-sm md:text-base text-slate-300">
                 Your Tetris final-level reward codes for checkout. Saved in this browser; signing in

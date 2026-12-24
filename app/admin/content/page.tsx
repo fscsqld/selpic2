@@ -45,6 +45,13 @@ import { useStore, NewsletterSubscriber } from '@/lib/store'
 import { useAdminAuth } from '@/lib/adminAuth'
 import AdminRoute from '@/components/AdminRoute'
 import QuickEditCard from './components/QuickEditCard'
+import {
+  FOOTER_COMPANY_DESCRIPTION_FALLBACK,
+  FOOTER_HELP_LINK_SLOTS,
+  FOOTER_QUICK_LINK_SLOTS,
+  resolveFooterQuickEditLabel,
+  resolveFooterQuickEditUrl,
+} from '@/lib/storefrontFooterLinks'
 import ContentModal from './components/ContentModal'
 import MediaUpload from '@/components/MediaUpload'
 import { HeaderLogoImage } from '@/components/Header'
@@ -1649,7 +1656,7 @@ export default function ContentManagementPage() {
                 {/* Company Description */}
                 <QuickEditCard
                   title="Company Description"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Company Description')?.content || 'Your digital sticker journey starts here. Customize and print your own stickers with ease.'}
+                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Company Description')?.content || FOOTER_COMPANY_DESCRIPTION_FALLBACK}
                   placeholder="Enter company description"
                   type="text"
                   description="Company description displayed in footer"
@@ -1672,117 +1679,45 @@ export default function ContentManagementPage() {
                   showNotification={showNotificationToast}
                 />
 
-                {/* Quick Links Items (default: homepage navigation links) */}
-                <QuickEditCard
-                  title="Quick Links Item 1 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 1 Label')?.content || 'Stickers'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Quick Links first item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 1 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 1 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 1 URL')?.linkUrl || '/stickers'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Quick Links first item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 1 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 2 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 2 Label')?.content || 'Customize'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Quick Links second item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 2 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 2 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 2 URL')?.linkUrl || '/custom-design'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Quick Links second item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 2 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 3 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 3 Label')?.content || 'About Us'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Quick Links third item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 3 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 3 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 3 URL')?.linkUrl || '/about'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Quick Links third item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 3 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 4 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 4 Label')?.content || ''}
-                  placeholder="Enter link label (optional, e.g., Contact)"
-                  type="text"
-                  description="Quick Links fourth item label (leave empty to hide)"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 4 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 4 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 4 URL')?.linkUrl || ''}
-                  placeholder="Enter link URL (optional, e.g., /contact)"
-                  type="url"
-                  description="Quick Links fourth item URL (leave empty to hide)"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 4 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 5 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 5 Label')?.content || ''}
-                  placeholder="Enter link label (optional)"
-                  type="text"
-                  description="Quick Links fifth item label (leave empty to hide)"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 5 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Quick Links Item 5 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 5 URL')?.linkUrl || ''}
-                  placeholder="Enter link URL (optional)"
-                  type="url"
-                  description="Quick Links fifth item URL (leave empty to hide)"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Quick Links Item 5 URL')}
-                  showNotification={showNotificationToast}
-                />
+                {/* Quick Links Items (defaults match the homepage footer) */}
+                {FOOTER_QUICK_LINK_SLOTS.map((slot) => {
+                  const baseTitle = `Quick Links Item ${slot.index}`
+                  const optional = slot.index >= 5
+                  return (
+                    <div key={baseTitle} className="contents">
+                      <QuickEditCard
+                        title={`${baseTitle} Label`}
+                        value={resolveFooterQuickEditLabel(contentItems, baseTitle, slot.label, slot.url)}
+                        placeholder={optional ? 'Enter link label (optional)' : 'Enter link label'}
+                        type="text"
+                        description={
+                          optional
+                            ? `Quick Links item ${slot.index} label (leave empty to hide)`
+                            : `Quick Links item ${slot.index} label`
+                        }
+                        section="footer"
+                        onSave={handleQuickEditSave}
+                        existingContent={contentItems.find(item => item.section === 'footer' && item.title === `${baseTitle} Label`)}
+                        showNotification={showNotificationToast}
+                      />
+                      <QuickEditCard
+                        title={`${baseTitle} URL`}
+                        value={resolveFooterQuickEditUrl(contentItems, baseTitle, slot.url)}
+                        placeholder={optional ? 'Enter link URL (optional)' : 'Enter link URL'}
+                        type="url"
+                        description={
+                          optional
+                            ? `Quick Links item ${slot.index} URL (leave empty to hide)`
+                            : `Quick Links item ${slot.index} URL`
+                        }
+                        section="footer"
+                        onSave={handleQuickEditSave}
+                        existingContent={contentItems.find(item => item.section === 'footer' && item.title === `${baseTitle} URL`)}
+                        showNotification={showNotificationToast}
+                      />
+                    </div>
+                  )
+                })}
 
                 {/* Help/Useful Links Title */}
                 <QuickEditCard
@@ -1797,119 +1732,36 @@ export default function ContentManagementPage() {
                   showNotification={showNotificationToast}
                 />
 
-                {/* Resources / Help Links Items */}
-                <QuickEditCard
-                  title="Help Links Item 1 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 1 Label')?.content || 'Help Center'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Help/Useful Links first item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 1 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 1 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 1 URL')?.linkUrl || '/help'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Help/Useful Links first item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 1 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 2 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 2 Label')?.content || 'Benefits & Promo Codes'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Help/Useful Links second item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 2 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 2 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 2 URL')?.linkUrl || '/benefits'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Help/Useful Links second item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 2 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 3 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 3 Label')?.content || 'About Us'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Help/Useful Links third item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 3 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 3 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 3 URL')?.linkUrl || '/privacy'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Help/Useful Links third item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 3 URL')}
-                  showNotification={showNotificationToast}
-                />
-
-                {/* Additional Help Links (for Terms & Refund) */}
-                <QuickEditCard
-                  title="Help Links Item 4 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 4 Label')?.content || 'Terms and Conditions'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Help/Useful Links fourth item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 4 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 4 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 4 URL')?.linkUrl || '/terms'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Help/Useful Links fourth item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 4 URL')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 5 Label"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 5 Label')?.content || 'Refund Policy'}
-                  placeholder="Enter link label"
-                  type="text"
-                  description="Help/Useful Links fifth item label"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 5 Label')}
-                  showNotification={showNotificationToast}
-                />
-                <QuickEditCard
-                  title="Help Links Item 5 URL"
-                  value={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 5 URL')?.linkUrl || '/refund'}
-                  placeholder="Enter link URL"
-                  type="url"
-                  description="Help/Useful Links fifth item URL"
-                  section="footer"
-                  onSave={handleQuickEditSave}
-                  existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help Links Item 5 URL')}
-                  showNotification={showNotificationToast}
-                />
+                {/* Resources / Help Links Items (defaults match the homepage footer) */}
+                {FOOTER_HELP_LINK_SLOTS.map((slot) => {
+                  const baseTitle = `Help Links Item ${slot.index}`
+                  return (
+                    <div key={baseTitle} className="contents">
+                      <QuickEditCard
+                        title={`${baseTitle} Label`}
+                        value={resolveFooterQuickEditLabel(contentItems, baseTitle, slot.label, slot.url)}
+                        placeholder="Enter link label"
+                        type="text"
+                        description={`Help/Useful Links item ${slot.index} label`}
+                        section="footer"
+                        onSave={handleQuickEditSave}
+                        existingContent={contentItems.find(item => item.section === 'footer' && item.title === `${baseTitle} Label`)}
+                        showNotification={showNotificationToast}
+                      />
+                      <QuickEditCard
+                        title={`${baseTitle} URL`}
+                        value={resolveFooterQuickEditUrl(contentItems, baseTitle, slot.url)}
+                        placeholder="Enter link URL"
+                        type="url"
+                        description={`Help/Useful Links item ${slot.index} URL`}
+                        section="footer"
+                        onSave={handleQuickEditSave}
+                        existingContent={contentItems.find(item => item.section === 'footer' && item.title === `${baseTitle} URL`)}
+                        showNotification={showNotificationToast}
+                      />
+                    </div>
+                  )
+                })}
 
                 {/* Newsletter Title */}
                 <QuickEditCard

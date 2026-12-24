@@ -60,10 +60,10 @@ const FIXED_STOREFRONT_PAGES: StorefrontSearchPageHit[] = [
   },
   {
     id: 'page-custom-design',
-    label: 'Custom Design',
+    label: 'Custom Design Studio',
     href: '/custom-design',
-    description: 'Create your own unique products',
-    keywords: ['custom design', 'bespoke', 'design'],
+    description: 'Personalise name stickers and preview your proof',
+    keywords: ['custom design', 'custom design studio', 'customize', 'bespoke', 'design'],
     kind: 'page',
   },
   {
@@ -118,8 +118,8 @@ const FIXED_STOREFRONT_PAGES: StorefrontSearchPageHit[] = [
     id: 'page-promo-codes',
     label: 'Promo Codes',
     href: '/promo-codes',
-    description: 'Promo and discount codes',
-    keywords: ['promo', 'coupon', 'discount', 'voucher'],
+    description: 'Tetris reward codes to use at checkout',
+    keywords: ['promo', 'coupon', 'discount', 'voucher', 'tetris', 'game reward'],
     kind: 'page',
   },
   {

@@ -5,7 +5,7 @@ export const metadata: Metadata = buildPublicMetadata({
   path: '/promo-codes',
   title: 'Promo Codes',
   description:
-    'View and manage your Selpic promo codes and community rewards for checkout discounts on custom stickers and name labels.',
+    'View Tetris reward codes saved for checkout. Enter a code at checkout to apply the discount.',
   keywords: ['selpic promo code', 'discount code', 'community reward'],
 })
 

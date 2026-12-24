@@ -124,8 +124,8 @@ export default function BenefitsPage() {
               <thead className="bg-gray-100 text-xs uppercase text-gray-600">
                 <tr>
                   <th className="px-4 py-3 text-left">Grade</th>
-                  <th className="px-4 py-3 text-left">Stickers/Stamps</th>
-                  <th className="px-4 py-3 text-left">Market S / Phone Cases</th>
+                  <th className="px-4 py-3 text-left">Stickers</th>
+                  <th className="px-4 py-3 text-left">Market S</th>
                   <th className="px-4 py-3 text-left">Free Shipping</th>
                   <th className="px-4 py-3 text-left">Min Purchase</th>
                   <th className="px-4 py-3 text-left">Promo Stacking</th>
@@ -180,6 +180,13 @@ export default function BenefitsPage() {
           <div className="space-y-4 text-sm text-gray-700">
             <p className="font-medium">
               All promotional codes are exclusive benefits issued for specific events or targeted customers, including in-game rewards.
+            </p>
+            <p className="text-sm text-gray-700">
+              Saved Tetris reward codes for this browser are on the{' '}
+              <Link href="/promo-codes" className="font-semibold text-purple-700 underline hover:text-purple-800">
+                Promo Codes
+              </Link>{' '}
+              page. Enter any code at checkout.
             </p>
 
             <div className="space-y-2">
@@ -250,8 +257,8 @@ export default function BenefitsPage() {
               <p className="font-semibold text-gray-900">2. Product-Specific Discount Rules</p>
               <p className="text-gray-700">Please note how category discounts are applied at checkout:</p>
               <ul className="list-disc list-inside text-xs sm:text-sm text-gray-700 space-y-1 mt-1">
-                <li><span className="font-semibold">Base Discount:</span> The standard VIP discount (e.g., 50% for VVIP) is primarily applied to Stickers/Stamps products.</li>
-                <li><span className="font-semibold">Category-Specific Discount:</span> A separate, lower discount rate (e.g., 10% for VVIP) is applied to the Phone Cases and Market S categories.</li>
+                <li><span className="font-semibold">Base Discount:</span> The standard VIP discount (e.g., 50% for VVIP) is primarily applied to Stickers products.</li>
+                <li><span className="font-semibold">Category-Specific Discount:</span> A separate, lower discount rate (e.g., 10% for VVIP) is applied to the Market S category.</li>
               </ul>
             </div>
             <div>
