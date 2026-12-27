@@ -52,7 +52,7 @@ const cmsOptions = [
     id: 'local-pickup',
     name: 'Click & Collect (Mansfield)',
     price: 0,
-    deliveryTime: 'During store business hours',
+    deliveryTime: 'Mon–Fri 9am–3pm',
     type: 'pickup',
     isActive: true,
   },

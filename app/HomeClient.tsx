@@ -2212,6 +2212,9 @@ export default function HomeClient({
             <p className="text-gray-300 text-xs whitespace-nowrap">
               Email: {COMPANY_CONTACT.email}
             </p>
+            <p className="text-gray-300 text-xs mt-1">
+              Hours: Mon–Fri 9am–3pm AEST (Sat–Sun closed)
+            </p>
           </div>
           <div>
             <h3 className="text-white text-lg font-bold mb-4">

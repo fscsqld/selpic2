@@ -129,7 +129,7 @@ export default function RefundClient({
 				<div className="rounded-lg border border-gray-200 p-4 bg-gray-50 text-sm text-slate-700">
 					<h2 className="font-semibold text-slate-900 mb-2">{getContent('Contact Title') || 'Contact'}</h2>
 					<p>Email: {getContent('Contact Email') || COMPANY_CONTACT.email}</p>
-					<p>{getContent('Contact Hours') || 'Customer Service Hours: Mon–Fri 10am–5pm (Closed on weekends/public holidays)'}</p>
+					<p>{getContent('Contact Hours') || 'Customer Service Hours: Mon–Fri 9am–3pm (Sat–Sun closed)'}</p>
 					<p className="text-slate-600 text-[11px] mt-2 whitespace-pre-line">{COMPANY_LEGAL_LINE}</p>
 				</div>
 			</main>

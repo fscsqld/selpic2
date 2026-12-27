@@ -6,6 +6,11 @@ import {
   orderRequiresTrackingNumber,
   resolveOrderShippingSnapshot,
 } from '@/lib/shipping/shippingSnapshot'
+import {
+  STORE_HOURS_SHORT,
+  STORE_PICKUP_COLLECTION_LINE,
+} from '@/lib/storeBusinessHours'
+import { COMPANY_CONTACT } from '@/lib/companyLegal'
 
 export type ShippingNotificationSendResult =
   | { ok: true; sentAt: string }
@@ -88,7 +93,10 @@ export async function sendShippingNotificationEmailForOrder(
     <h1 style="font-size:20px">Order Ready for Collection</h1>
     <p>Your order <strong>${orderId}</strong> is ready for Click &amp; Collect.</p>
     <p><strong>Service:</strong> ${serviceName}</p>
-    <p>Please collect during store business hours. Bring your order number.</p>
+    <p>${escHtml(STORE_PICKUP_COLLECTION_LINE)}</p>
+    <p><strong>Store:</strong> ${escHtml(COMPANY_CONTACT.address)}</p>
+    <p><strong>Hours:</strong> ${escHtml(STORE_HOURS_SHORT)}. Sat–Sun closed.</p>
+    <p>Please bring your order number and a valid ID.</p>
   </div>`
   } else if (trackingNumber) {
     const safeTrackingNumber = escHtml(trackingNumber)

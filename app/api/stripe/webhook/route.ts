@@ -3,16 +3,18 @@ import { getStripe } from '@/lib/stripe'
 import { persistVerifiedStripeSession } from '@/lib/orders/stripePaidOrder'
 import { classifyStripeWebhookPersistFailure } from '@/lib/orders/stripeWebhookResponse'
 import { notifyAdminsOfNewOrder } from '@/lib/server/adminInboundNotify'
+import { sendStripeCheckoutEmailsAction } from '@/app/actions/emails'
 import type Stripe from 'stripe'
 import { SAFE_API_ERROR_MESSAGE, logAndSafeMessage } from '@/lib/api/safeError'
 
 export const runtime = 'nodejs'
 
 /**
- * Live endpoint: https://selpic.com.au/api/stripe/webhook
+ * Live endpoint: https://www.selpic.com.au/api/stripe/webhook
+ * Apex https://selpic.com.au/api/stripe/webhook 307s to www; Stripe does not follow that redirect.
  * Must use raw body (`req.text()`) for `constructEvent`. Success → 200 `{ received: true }`.
  * Permanent persist 4xx → still 200 (logged) so Stripe does not retry-storm.
- * Transient 5xx/503 → non-2xx so Stripe retries. Admin notify runs in `after()` on new inserts.
+ * Transient 5xx/503 → non-2xx so Stripe retries. Admin notify + customer mail run in `after()`.
  */
 export async function POST(req: Request) {
   try {
@@ -67,9 +69,10 @@ export async function POST(req: Request) {
         result.created ? 'created' : 'idempotent'
       )
 
-      if (result.created) {
-        const order = result.order
-        after(async () => {
+      const order = result.order
+      const created = result.created
+      after(async () => {
+        if (created) {
           try {
             const notifyResult = await notifyAdminsOfNewOrder(order)
             if (!notifyResult?.ok) {
@@ -84,8 +87,19 @@ export async function POST(req: Request) {
               err instanceof Error ? err.message : err
             )
           }
-        })
-      }
+        }
+        try {
+          const emailResult = await sendStripeCheckoutEmailsAction(sessionId)
+          if (!emailResult.ok) {
+            console.warn('[stripe/webhook] customer email failed:', emailResult.error)
+          }
+        } catch (err) {
+          console.warn(
+            '[stripe/webhook] customer email threw:',
+            err instanceof Error ? err.message : err
+          )
+        }
+      })
     }
 
     // Unhandled event types (e.g. invoice.paid): ACK — we only persist Checkout payment sessions.

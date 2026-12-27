@@ -209,13 +209,13 @@ export const translations = {
         },
         localPickup: {
           name: 'Click & Collect (Mansfield)',
-          description: '온라인 주문 후 Mansfield 매장에서 수령. 준비 완료 시 알림.',
-          deliveryTime: '매장 영업시간'
+          description: '온라인 주문 후 Mansfield 매장에서 수령. 월–금 오전 9시–오후 3시. 준비 완료 시 알림.',
+          deliveryTime: '월–금 오전 9시–오후 3시'
         },
         clickCollect: {
           name: 'Click & Collect (Mansfield)',
           description: 'Order online and collect in Mansfield store. Ready notification sent when prepared.',
-          deliveryTime: 'Same day pickup (during business hours)'
+          deliveryTime: 'Mon–Fri 9am–3pm'
         },
         deliveryTime: 'Delivery Time',
         tracking: 'Tracking',
@@ -1538,8 +1538,8 @@ export const translations = {
         },
         localPickup: {
           name: 'Click & Collect (Mansfield)',
-          description: 'Order online and collect from our Mansfield store. We’ll notify you when it’s ready.',
-          deliveryTime: 'During store business hours'
+          description: 'Order online and collect from our Mansfield store, Mon–Fri 9am–3pm. We’ll notify you when it’s ready.',
+          deliveryTime: 'Mon–Fri 9am–3pm'
         },
         deliveryTime: 'Delivery Time',
         tracking: 'Tracking',

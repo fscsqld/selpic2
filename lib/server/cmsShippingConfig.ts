@@ -11,6 +11,7 @@ import {
   resolveMarketSUntrackedLetterPricingOption,
 } from '@/lib/shipping/marketSLetterOption'
 import { migrateAusPostShippingOptionPrices } from '@/lib/shipping/ausPostRetailRates'
+import { migrateLegacyPickupShippingOptions } from '@/lib/storeBusinessHours'
 import type { ShippingOptionForPricing, FreeShippingSettingsLike } from '@/lib/shipping/computeChargedShippingPrice'
 import type { ShippingServiceType } from '@/lib/shipping/shippingSnapshot'
 
@@ -122,10 +123,12 @@ export async function readCmsShippingConfig(): Promise<CmsShippingConfig> {
 
           if (options.length > 0) {
             return {
-              shippingOptions: migrateAusPostShippingOptionPrices(
-                ensureMarketSUntrackedLetterInShippingOptions(options, () => ({
-                  ...MARKET_S_UNTRACKED_LETTER_OPTION,
-                }))
+              shippingOptions: migrateLegacyPickupShippingOptions(
+                migrateAusPostShippingOptionPrices(
+                  ensureMarketSUntrackedLetterInShippingOptions(options, () => ({
+                    ...MARKET_S_UNTRACKED_LETTER_OPTION,
+                  }))
+                )
               ),
               freeShippingSettings,
               vipFreeShippingByGrade,

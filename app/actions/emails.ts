@@ -24,6 +24,12 @@ import {
   resolvePromoOfferFromCodes,
 } from '@/lib/checkout/promoCheckoutDiscount'
 import { shouldSendCustomerOrderEmail } from '@/lib/orders/customerOrderEmailPolicy'
+import {
+  stripeCheckoutConfirmationSent,
+  stripeCheckoutEmailAutoSendSkipReason,
+  stripeCheckoutEmailsComplete,
+  stripeCheckoutReceiptSent,
+} from '@/lib/orders/stripeCheckoutEmailState'
 import { sendShippingNotificationEmailForOrder } from '@/lib/server/shippingNotificationEmail'
 import {
   applyNewPreorderShipsFromToItems,
@@ -133,6 +139,83 @@ async function markReceiptSentInLedger(orderId: string): Promise<void> {
     }
   } catch (e) {
     console.warn('[emails] markReceiptSentInLedger error:', e)
+  }
+}
+
+async function loadOrderByStripeSessionId(stripeSessionId: string): Promise<OrderRecord | null> {
+  const sb = getSupabaseAdmin()
+  const { data, error } = await sb
+    .from('orders')
+    .select('payload')
+    .eq('stripe_checkout_session_id', stripeSessionId)
+    .maybeSingle()
+  if (error) {
+    console.error('[sendStripeCheckoutEmailsAction]', error.message)
+    return null
+  }
+  return data?.payload ? normalizeLedgerOrder(data.payload as OrderRecord) : null
+}
+
+async function claimStripeCheckoutEmailSend(order: OrderRecord): Promise<OrderRecord | null> {
+  const sb = getSupabaseAdmin()
+  const latest = (await loadOrderByStripeSessionId(String(order.stripeCheckoutSessionId || ''))) || order
+  if (stripeCheckoutEmailAutoSendSkipReason(latest)) return null
+
+  const claimedAt = new Date().toISOString()
+  const claimed: OrderRecord = { ...latest, checkoutEmailClaimedAt: claimedAt }
+  let query = sb.from('orders').update(buildOrdersTableUpdate(claimed)).eq('id', latest.id)
+  const previousClaim = String(latest.checkoutEmailClaimedAt || '').trim()
+  if (previousClaim) {
+    query = query.contains('payload', { checkoutEmailClaimedAt: previousClaim })
+  } else {
+    query = query.filter('payload->>checkoutEmailClaimedAt', 'is', null)
+  }
+  const { data, error } = await query.select('payload').maybeSingle()
+  if (error) {
+    console.warn('[emails] checkout email claim failed:', error.message)
+    return null
+  }
+  if (!data?.payload) return null
+  const next = normalizeLedgerOrder(data.payload as OrderRecord)
+  if (next.checkoutEmailClaimedAt !== claimedAt) return null
+
+  const confirmed = await loadOrderByStripeSessionId(String(latest.stripeCheckoutSessionId || ''))
+  if (!confirmed || confirmed.checkoutEmailClaimedAt !== claimedAt) return null
+  return confirmed
+}
+
+async function waitForStripeCheckoutEmailSettlement(
+  stripeSessionId: string
+): Promise<'complete' | 'retry' | 'claimed'> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const latest = await loadOrderByStripeSessionId(stripeSessionId)
+    if (!latest) continue
+    const skip = stripeCheckoutEmailAutoSendSkipReason(latest)
+    if (skip === 'complete') return 'complete'
+    if (!skip) return 'retry'
+  }
+  const latest = await loadOrderByStripeSessionId(stripeSessionId)
+  if (latest && stripeCheckoutEmailsComplete(latest)) return 'complete'
+  if (latest && !stripeCheckoutEmailAutoSendSkipReason(latest)) return 'retry'
+  return 'claimed'
+}
+
+async function clearStripeCheckoutEmailClaim(orderId: string): Promise<void> {
+  try {
+    const sb = getSupabaseAdmin()
+    const { data, error } = await sb.from('orders').select('payload').eq('id', orderId).maybeSingle()
+    if (error || !data?.payload) return
+    const current = normalizeLedgerOrder(data.payload as OrderRecord)
+    if (!current.checkoutEmailClaimedAt) return
+    const next: OrderRecord = { ...current }
+    delete next.checkoutEmailClaimedAt
+    const { error: upErr } = await sb.from('orders').update(buildOrdersTableUpdate(next)).eq('id', orderId)
+    if (upErr) {
+      console.warn('[emails] clear checkout email claim failed:', upErr.message)
+    }
+  } catch (e) {
+    console.warn('[emails] clear checkout email claim error:', e)
   }
 }
 
@@ -263,7 +346,9 @@ export async function sendNewsletterBulkAction(
 }
 
 /**
- * After Stripe Checkout + /api/stripe/complete: order row exists in Supabase. No admin session required.
+ * After Stripe Checkout: order row exists in Supabase. No admin session required.
+ * Safe to call from webhook, /api/stripe/complete, and /success — already-sent mail is skipped.
+ * Admin resend still uses sendAdminOrderEmailAction and is not skipped here.
  */
 export async function sendStripeCheckoutEmailsAction(
   stripeSessionId: string
@@ -272,52 +357,75 @@ export async function sendStripeCheckoutEmailsAction(
   if (!sid) return { ok: false, error: 'INVALID_SESSION' }
   if (!isSupabaseConfigured()) return { ok: false, error: 'NO_DATABASE' }
 
-  const sb = getSupabaseAdmin()
-  const { data, error } = await sb
-    .from('orders')
-    .select('payload')
-    .eq('stripe_checkout_session_id', sid)
-    .maybeSingle()
-
-  if (error) {
-    console.error('[sendStripeCheckoutEmailsAction]', error.message)
-    return { ok: false, error: 'LOAD_FAILED' }
-  }
-
-  const order = data?.payload ? normalizeLedgerOrder(data.payload as OrderRecord) : null
+  const order = await loadOrderByStripeSessionId(sid)
   if (!order?.customer?.email) {
     console.error('[sendStripeCheckoutEmailsAction] order missing after complete')
     return { ok: false, error: 'ORDER_NOT_FOUND' }
   }
-
-  const to = order.customer.email.trim()
-  const promoOffer = await promoOfferForOrder(order)
-  const subj = buildOrderConfirmationEmailSubject(order.id)
-  const html = buildOrderConfirmationEmailHtml(order, promoOffer)
-
-  const c1 = await sendEmailViaResendServer({ to, subject: subj, html })
-  if (!c1.ok) {
-    console.error('[sendStripeCheckoutEmailsAction] confirmation', c1.logMessage)
-    return { ok: false, error: 'SEND_FAILED' }
-  }
-  await markConfirmationSentInLedger(order.id)
-
-  const rHtml = buildSimpleReceiptEmailHtml(order)
-  const rSub = buildSimpleReceiptSubject(order.id)
-  const pdf = receiptPdfAttachment(order, promoOffer)
-  const c2 = await sendEmailViaResendServer({
-    to,
-    subject: rSub,
-    html: rHtml,
-    ...(pdf ? { attachments: [pdf] } : {}),
-  })
-  if (!c2.ok) {
-    console.error('[sendStripeCheckoutEmailsAction] receipt', c2.logMessage)
-    /* non-fatal */
-  } else {
-    await markReceiptSentInLedger(order.id)
+  if (!shouldSendCustomerOrderEmail(order)) {
+    return { ok: true }
   }
 
+  const skip = stripeCheckoutEmailAutoSendSkipReason(order)
+  if (skip === 'complete') return { ok: true }
+  if (skip === 'claimed') {
+    const settled = await waitForStripeCheckoutEmailSettlement(sid)
+    if (settled === 'complete') return { ok: true }
+    if (settled === 'claimed') return { ok: false, error: 'CLAIM_PENDING' }
+  }
+
+  const claimed = await claimStripeCheckoutEmailSend(order)
+  if (!claimed) {
+    const latest = await loadOrderByStripeSessionId(sid)
+    const latestSkip = latest ? stripeCheckoutEmailAutoSendSkipReason(latest) : null
+    if (latestSkip === 'complete') return { ok: true }
+    if (latestSkip === 'claimed') {
+      const settled = await waitForStripeCheckoutEmailSettlement(sid)
+      if (settled === 'complete') return { ok: true }
+      return { ok: false, error: 'CLAIM_PENDING' }
+    }
+    return { ok: false, error: 'CLAIM_FAILED' }
+  }
+
+  const to = claimed.customer.email.trim()
+  const promoOffer = await promoOfferForOrder(claimed)
+
+  try {
+    if (!stripeCheckoutConfirmationSent(claimed)) {
+      const subj = buildOrderConfirmationEmailSubject(claimed.id)
+      const html = buildOrderConfirmationEmailHtml(claimed, promoOffer)
+      const c1 = await sendEmailViaResendServer({ to, subject: subj, html })
+      if (!c1.ok) {
+        console.error('[sendStripeCheckoutEmailsAction] confirmation', c1.logMessage)
+        await clearStripeCheckoutEmailClaim(claimed.id)
+        return { ok: false, error: 'SEND_FAILED' }
+      }
+      await markConfirmationSentInLedger(claimed.id)
+    }
+
+    if (!stripeCheckoutReceiptSent(claimed)) {
+      const rHtml = buildSimpleReceiptEmailHtml(claimed)
+      const rSub = buildSimpleReceiptSubject(claimed.id)
+      const pdf = receiptPdfAttachment(claimed, promoOffer)
+      const c2 = await sendEmailViaResendServer({
+        to,
+        subject: rSub,
+        html: rHtml,
+        ...(pdf ? { attachments: [pdf] } : {}),
+      })
+      if (!c2.ok) {
+        console.error('[sendStripeCheckoutEmailsAction] receipt', c2.logMessage)
+        /* non-fatal */
+      } else {
+        await markReceiptSentInLedger(claimed.id)
+      }
+    }
+  } catch (e) {
+    await clearStripeCheckoutEmailClaim(claimed.id)
+    throw e
+  }
+
+  await clearStripeCheckoutEmailClaim(claimed.id)
   return { ok: true }
 }
 

@@ -7,6 +7,7 @@ import { STOREFRONT_CMS_CONFIG_KEY } from '@/lib/siteConfigConstants'
 import { unwrapSiteConfigValue } from '@/lib/siteConfigWritePayload'
 import type { CategoryItem, ContentItem, HeroSlide, HeroSliderSettings } from '@/lib/contentStore'
 import { migrateMarketSNamingContentItems } from '@/lib/marketSNamingCopy'
+import { migrateLegacyContactHoursContentItems } from '@/lib/storeBusinessHours'
 import type { StickersCollectionCmsRow } from '@/lib/stickersCollectionSeo'
 import type { StorefrontHomeCmsSnapshot } from '@/lib/storefrontHomeCms'
 import {
@@ -70,7 +71,9 @@ export async function readStorefrontSectionContent(
   section: ContentItem['section']
 ): Promise<ContentItem[]> {
   const obj = await readStorefrontCmsValue()
-  return migrateMarketSNamingContentItems(asArray<ContentItem>(obj?.contentItems))
+  return migrateLegacyContactHoursContentItems(
+    migrateMarketSNamingContentItems(asArray<ContentItem>(obj?.contentItems))
+  )
     .filter((item) => item && item.section === section && item.isActive)
     .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
 }

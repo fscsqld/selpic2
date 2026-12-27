@@ -2597,7 +2597,7 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Hours"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Hours')?.content || 'Customer Service Hours: Mon–Fri 10am–5pm (Closed on weekends/public holidays)'}
+                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Hours')?.content || 'Customer Service Hours: Mon–Fri 9am–3pm (Sat–Sun closed)'}
                       placeholder="Enter contact hours"
                       type="text"
                       description="Customer service hours information"

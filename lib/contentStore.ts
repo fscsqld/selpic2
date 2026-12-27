@@ -14,6 +14,11 @@ import {
 } from '@/lib/shipping/marketSLetterOption'
 import { migrateAusPostShippingOptionPrices } from '@/lib/shipping/ausPostRetailRates'
 import {
+  migrateLegacyContactHoursContentItems,
+  migrateLegacyPickupLocations,
+  migrateLegacyPickupShippingOptions,
+} from '@/lib/storeBusinessHours'
+import {
   createDefaultMarketSAuthorisedBrands,
   ensureMarketSAuthorisedBrands,
   normalizeAuthorisedBrandRow,
@@ -2839,7 +2844,7 @@ const defaultContent: ContentItem[] = [
     type: 'text',
     section: 'refund',
     title: 'Contact Hours',
-    content: 'Customer Service Hours: Mon–Fri 10am–5pm (Closed on weekends/public holidays)',
+    content: 'Customer Service Hours: Mon–Fri 9am–3pm (Sat–Sun closed)',
     order: 23,
     isActive: true,
     createdAt: new Date(),
@@ -3174,12 +3179,12 @@ const defaultPickupLocations: PickupLocation[] = [
     postcode: '4122',
     country: 'Australia',
     businessHours: {
-      monday: { open: '09:00', close: '17:00', closed: false },
-      tuesday: { open: '09:00', close: '17:00', closed: false },
-      wednesday: { open: '09:00', close: '17:00', closed: false },
-      thursday: { open: '09:00', close: '17:00', closed: false },
-      friday: { open: '09:00', close: '17:00', closed: false },
-      saturday: { open: '09:00', close: '13:00', closed: false },
+      monday: { open: '09:00', close: '15:00', closed: false },
+      tuesday: { open: '09:00', close: '15:00', closed: false },
+      wednesday: { open: '09:00', close: '15:00', closed: false },
+      thursday: { open: '09:00', close: '15:00', closed: false },
+      friday: { open: '09:00', close: '15:00', closed: false },
+      saturday: { closed: true },
       sunday: { closed: true }
     },
     isDefault: true,
@@ -3277,9 +3282,9 @@ const defaultShippingOptions: ShippingOption[] = [
   {
     id: 'local-pickup',
     name: 'Click & Collect (Mansfield)',
-    description: 'Order online and collect from our Mansfield store. We will notify you when it is ready.',
+    description: 'Order online and collect from our Mansfield store, Mon–Fri 9am–3pm. We will notify you when it is ready.',
     price: 0.0,
-    deliveryTime: 'During store business hours',
+    deliveryTime: 'Mon–Fri 9am–3pm',
     tracking: false,
     insurance: false,
     type: 'pickup',
@@ -3912,11 +3917,13 @@ export function mergePersistedSiteConfig(
 
   const merged: any = {
     ...currentState,
-    contentItems: migrateMarketSNamingContentItems(
-      dedupeHeaderLogoImageItems(
-        fromRemoteSupabaseSync
-          ? mergeRecordArraysByLastWrite(persistedState?.contentItems, currentState.contentItems)
-          : persistedState?.contentItems || currentState.contentItems
+    contentItems: migrateLegacyContactHoursContentItems(
+      migrateMarketSNamingContentItems(
+        dedupeHeaderLogoImageItems(
+          fromRemoteSupabaseSync
+            ? mergeRecordArraysByLastWrite(persistedState?.contentItems, currentState.contentItems)
+            : persistedState?.contentItems || currentState.contentItems
+        )
       )
     ),
     sidebarMenuItems: fromRemoteSupabaseSync
@@ -4010,10 +4017,12 @@ export function mergePersistedSiteConfig(
         : persistedState?.shippingOptions && Array.isArray(persistedState.shippingOptions) && persistedState.shippingOptions.length >= 0
           ? persistedState.shippingOptions
           : currentState.shippingOptions
-      return migrateAusPostShippingOptionPrices(
-        ensureMarketSUntrackedLetterInShippingOptions(
-          Array.isArray(raw) ? raw : [],
-          () => createDefaultMarketSUntrackedLetterCmsRow()
+      return migrateLegacyPickupShippingOptions(
+        migrateAusPostShippingOptionPrices(
+          ensureMarketSUntrackedLetterInShippingOptions(
+            Array.isArray(raw) ? raw : [],
+            () => createDefaultMarketSUntrackedLetterCmsRow()
+          )
         )
       )
     })(),
@@ -4033,11 +4042,13 @@ export function mergePersistedSiteConfig(
             ? persistedState.freeShippingSettings
             : {}),
         },
-    pickupLocations: fromRemoteSupabaseSync
-      ? mergeRecordArraysByLastWrite(persistedState?.pickupLocations, currentState.pickupLocations)
-      : persistedState?.pickupLocations && Array.isArray(persistedState.pickupLocations) && persistedState.pickupLocations.length >= 0
-        ? persistedState.pickupLocations
-        : currentState.pickupLocations,
+    pickupLocations: migrateLegacyPickupLocations(
+      fromRemoteSupabaseSync
+        ? mergeRecordArraysByLastWrite(persistedState?.pickupLocations, currentState.pickupLocations)
+        : persistedState?.pickupLocations && Array.isArray(persistedState.pickupLocations) && persistedState.pickupLocations.length >= 0
+          ? persistedState.pickupLocations
+          : currentState.pickupLocations
+    ),
     marketSAuthorisedBrands: (() => {
       const keyPresent =
         !!persistedState &&
@@ -4137,14 +4148,16 @@ export function mergeRemoteSiteConfigForStoreApply(
 export function normalizeRehydratedContentStoreState(state: ContentStore | undefined): void {
   if (!state) return
   if (state.contentItems) {
-    state.contentItems = migrateMarketSNamingContentItems(
-      migrateMarketSRefundPolicyContentItems(
-        dedupeHeaderLogoImageItems(
-          state.contentItems.map(item => ({
-            ...item,
-            createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : item.createdAt,
-            updatedAt: typeof item.updatedAt === 'string' ? new Date(item.updatedAt) : item.updatedAt
-          }))
+    state.contentItems = migrateLegacyContactHoursContentItems(
+      migrateMarketSNamingContentItems(
+        migrateMarketSRefundPolicyContentItems(
+          dedupeHeaderLogoImageItems(
+            state.contentItems.map(item => ({
+              ...item,
+              createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : item.createdAt,
+              updatedAt: typeof item.updatedAt === 'string' ? new Date(item.updatedAt) : item.updatedAt
+            }))
+          )
         )
       )
     )
@@ -4234,23 +4247,27 @@ export function normalizeRehydratedContentStoreState(state: ContentStore | undef
     )
   }
   if (state.shippingOptions) {
-    state.shippingOptions = migrateAusPostShippingOptionPrices(
-      ensureMarketSUntrackedLetterInShippingOptions(
-        state.shippingOptions.map((option: any) => ({
-          ...option,
-          createdAt: typeof option.createdAt === 'string' ? new Date(option.createdAt) : option.createdAt,
-          updatedAt: typeof option.updatedAt === 'string' ? new Date(option.updatedAt) : option.updatedAt
-        })),
-        () => createDefaultMarketSUntrackedLetterCmsRow()
+    state.shippingOptions = migrateLegacyPickupShippingOptions(
+      migrateAusPostShippingOptionPrices(
+        ensureMarketSUntrackedLetterInShippingOptions(
+          state.shippingOptions.map((option: any) => ({
+            ...option,
+            createdAt: typeof option.createdAt === 'string' ? new Date(option.createdAt) : option.createdAt,
+            updatedAt: typeof option.updatedAt === 'string' ? new Date(option.updatedAt) : option.updatedAt
+          })),
+          () => createDefaultMarketSUntrackedLetterCmsRow()
+        )
       )
     )
   }
   if (state.pickupLocations) {
-    state.pickupLocations = state.pickupLocations.map((location: any) => ({
-      ...location,
-      createdAt: typeof location.createdAt === 'string' ? new Date(location.createdAt) : location.createdAt,
-      updatedAt: typeof location.updatedAt === 'string' ? new Date(location.updatedAt) : location.updatedAt
-    }))
+    state.pickupLocations = migrateLegacyPickupLocations(
+      state.pickupLocations.map((location: any) => ({
+        ...location,
+        createdAt: typeof location.createdAt === 'string' ? new Date(location.createdAt) : location.createdAt,
+        updatedAt: typeof location.updatedAt === 'string' ? new Date(location.updatedAt) : location.updatedAt
+      }))
+    )
   }
   {
     const keyPresent = Object.prototype.hasOwnProperty.call(state, 'marketSAuthorisedBrands')

@@ -346,7 +346,7 @@ function ContactPageContent() {
               {t('admin.products.satisfaction.subtitle')}
             </p>
             <p className="mt-3 text-slate-600">
-              We aim to respond within 24 hours.
+              We aim to respond within 24 hours. Hours: Mon–Fri 9am–3pm AEST (Sat–Sun closed).
             </p>
             <p className="mt-6 text-slate-500 text-[11px] whitespace-pre-line">{COMPANY_LEGAL_LINE}</p>
           </div>

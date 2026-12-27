@@ -2,6 +2,8 @@ import type { OrderRecord } from '@/lib/store'
 import { resolveOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
 import { formatPreorderDispatchSummaryLines } from '@/lib/orderPreorderFulfillment'
 import { orderIncludesPreorder } from '@/lib/marketSPreorder'
+import { STORE_PICKUP_COLLECTION_LINE } from '@/lib/storeBusinessHours'
+import { COMPANY_CONTACT } from '@/lib/companyLegal'
 
 /** Customer-facing shipping lines for confirmation / receipt emails. */
 export function formatOrderShippingSummaryLines(order: OrderRecord): string[] {
@@ -21,17 +23,14 @@ export function formatOrderShippingSummaryLines(order: OrderRecord): string[] {
     lines.push(...preorderDispatch)
   }
 
-  if (snap.shippingDeliveryTime && snap.shippingDeliveryTime !== '—') {
+  if (snap.shippingType === 'pickup') {
+    lines.push(`Collection: ${STORE_PICKUP_COLLECTION_LINE}`)
+    lines.push(`Pickup address: ${COMPANY_CONTACT.address}`)
+  } else if (snap.shippingDeliveryTime && snap.shippingDeliveryTime !== '—') {
     // For pre-order, the CMS window is transit-after-dispatch (already labelled above).
     // Keep a plain "Delivery window" only for non-preorder orders to avoid double-reading as payment-day ETA.
     if (!orderIncludesPreorder(order)) {
-      lines.push(
-        snap.shippingType === 'pickup'
-          ? `Collection: ${snap.shippingDeliveryTime}`
-          : `Delivery window: ${snap.shippingDeliveryTime}`
-      )
-    } else if (snap.shippingType === 'pickup') {
-      lines.push(`Collection: ${snap.shippingDeliveryTime}`)
+      lines.push(`Delivery window: ${snap.shippingDeliveryTime}`)
     }
   }
 

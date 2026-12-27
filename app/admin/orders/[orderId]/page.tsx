@@ -376,7 +376,7 @@ export default function AdminOrderDetailPage() {
     // Format business hours
     const formatBusinessHours = () => {
       if (!pickupLocation?.businessHours) {
-        return 'Monday - Friday: 9:00 AM - 5:00 PM\nSaturday: 9:00 AM - 1:00 PM\nSunday: Closed'
+        return 'Monday - Friday: 9:00 AM - 3:00 PM\nSaturday: Closed\nSunday: Closed'
       }
       
       const days = [
@@ -894,6 +894,12 @@ Selpic Team`
                           <p>Local pickup – order will be held at the Mansfield store for customer collection.</p>
                           <p className="text-gray-500 text-xs">
                             Customer: {order.customer.name} · {order.customer.phone}
+                          </p>
+                          <p className="pt-2 font-medium text-gray-900">Customer address</p>
+                          <p className="whitespace-pre-line">
+                            {order.address?.streetAddress && (order.address.suburb || order.address.state || order.address.postcode)
+                              ? [order.address.streetAddress, [order.address.suburb, order.address.state, order.address.postcode, order.address.country].filter(Boolean).join(' ')].join(', ')
+                              : (order.address?.asSingleLine || 'No customer address on this order')}
                           </p>
                         </>
                       ) : (

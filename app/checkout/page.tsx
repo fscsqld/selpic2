@@ -1437,6 +1437,11 @@ export default function CheckoutPage() {
                       </span>
                     </div>
                     <p className="text-xs text-gray-500 mt-1">{selectedShipping.description || selectedShipping.deliveryTime}</p>
+                    {(selectedShipping.id === 'local-pickup' || selectedShipping.id === 'click-collect-mansfield' || selectedShipping.type === 'pickup') && (
+                      <p className="text-xs text-slate-700 mt-1">
+                        Pickup hours: Mon–Fri 9am–3pm. Sat–Sun closed. 7 Harvest St, Mansfield QLD 4122.
+                      </p>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowShippingOptions(true)}
@@ -1477,6 +1482,11 @@ export default function CheckoutPage() {
                           <p className="text-xs text-gray-500 leading-snug">
                             {option.description || option.deliveryTime}
                           </p>
+                          {isClickAndCollect && (
+                            <p className="text-xs text-slate-700 leading-snug">
+                              Pickup hours: Mon–Fri 9am–3pm. Sat–Sun closed. 7 Harvest St, Mansfield QLD 4122.
+                            </p>
+                          )}
                           {isExpressPostShippingOption(option) &&
                             getShippingPrice(option) > 0 &&
                             getShippingPrice(option) < Number(option.price) && (

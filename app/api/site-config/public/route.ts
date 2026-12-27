@@ -8,6 +8,11 @@ import {
   PUBLIC_SITE_CONFIG_CACHE_CONTROL,
   PUBLIC_SITE_CONFIG_NO_STORE,
 } from '@/lib/publicSiteConfigCache'
+import {
+  migrateLegacyContactHoursContentItems,
+  migrateLegacyPickupLocations,
+  migrateLegacyPickupShippingOptions,
+} from '@/lib/storeBusinessHours'
 
 export const runtime = 'nodejs'
 
@@ -54,12 +59,24 @@ export async function GET() {
     }
 
     const normalizedValue = unwrapSiteConfigValue(data?.value) ?? {}
+    const value = {
+      ...normalizedValue,
+      ...(Array.isArray(normalizedValue.contentItems)
+        ? { contentItems: migrateLegacyContactHoursContentItems(normalizedValue.contentItems) }
+        : {}),
+      ...(Array.isArray(normalizedValue.pickupLocations)
+        ? { pickupLocations: migrateLegacyPickupLocations(normalizedValue.pickupLocations) }
+        : {}),
+      ...(Array.isArray(normalizedValue.shippingOptions)
+        ? { shippingOptions: migrateLegacyPickupShippingOptions(normalizedValue.shippingOptions) }
+        : {}),
+    }
 
     return NextResponse.json(
       {
         success: true,
         updatedAt: data?.updated_at || null,
-        value: normalizedValue,
+        value,
       },
       { headers: { 'Cache-Control': PUBLIC_SITE_CONFIG_CACHE_CONTROL } }
     )

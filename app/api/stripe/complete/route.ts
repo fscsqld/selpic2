@@ -1,10 +1,13 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { persistVerifiedStripeSession } from '@/lib/orders/stripePaidOrder'
+import { sendStripeCheckoutEmailsAction } from '@/app/actions/emails'
 import { SAFE_API_ERROR_MESSAGE, logAndSafeMessage } from '@/lib/api/safeError'
 
 /**
  * Called from /success after returning from Stripe Checkout.
  * Verifies payment with Stripe, persists order to Supabase (idempotent by session id).
+ * Customer confirmation/receipt is scheduled in `after()` and also retried from /success;
+ * sendStripeCheckoutEmailsAction skips mail that is already marked sent.
  */
 export async function POST(req: Request) {
   try {
@@ -21,6 +24,20 @@ export async function POST(req: Request) {
         result.status >= 400 && result.status < 600 ? result.status : 500
       return NextResponse.json({ error: SAFE_API_ERROR_MESSAGE }, { status })
     }
+
+    after(async () => {
+      try {
+        const emailResult = await sendStripeCheckoutEmailsAction(session_id)
+        if (!emailResult.ok) {
+          console.warn('[stripe/complete] customer email failed:', emailResult.error)
+        }
+      } catch (err) {
+        console.warn(
+          '[stripe/complete] customer email threw:',
+          err instanceof Error ? err.message : err
+        )
+      }
+    })
 
     return NextResponse.json({ ok: true, order: result.order })
   } catch (e) {

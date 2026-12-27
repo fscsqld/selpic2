@@ -366,6 +366,8 @@ export interface OrderRecord {
     sent: boolean
     sentAt?: string
   }
+  /** Short-lived claim so webhook + /success do not both auto-send checkout mail. */
+  checkoutEmailClaimedAt?: string
   /** Shipping / dispatch notification email (tracked or untracked). */
   shippingNotification?: {
     sent: boolean

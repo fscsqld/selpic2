@@ -110,7 +110,7 @@ export default function Footer() {
             </li>
             <li className="flex items-start gap-2.5">
               <Clock className="w-4 h-4 text-gray-500 mt-0.5 shrink-0" aria-hidden />
-              <span>Hours: Mon - Fri: 10am - 5pm AEST (Weekends &amp; Public Holidays Closed)</span>
+              <span>Hours: Mon–Fri 9am–3pm AEST (Sat–Sun closed)</span>
             </li>
           </ul>
         </div>

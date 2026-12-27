@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import type { OrderRecord } from '@/lib/store'
 import { COMPANY_CONTACT, COMPANY_LEGAL, getCompanyBrandName } from '@/lib/companyLegal'
 import { resolveOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
+import { STORE_PICKUP_COLLECTION_LINE } from '@/lib/storeBusinessHours'
 
 function shippingTrackUrl(provider: string | undefined, trackingNumber: string): string {
   const p = (provider || '').toLowerCase()
@@ -48,9 +49,11 @@ export function buildShippingNotificationPdfBase64(order: OrderRecord): string {
   const hasTracking = Boolean(trackingNumber)
   const trackingProvider = tracking?.provider || '-'
   const deliveryWindow =
-    snap.shippingDeliveryTime && snap.shippingDeliveryTime !== '—'
-      ? snap.shippingDeliveryTime
-      : 'Usual delivery window for this service'
+    snap.shippingType === 'pickup'
+      ? `${STORE_PICKUP_COLLECTION_LINE} ${COMPANY_CONTACT.address}`
+      : snap.shippingDeliveryTime && snap.shippingDeliveryTime !== '—'
+        ? snap.shippingDeliveryTime
+        : 'Usual delivery window for this service'
   const estimated = tracking?.estimatedDelivery
     ? new Date(tracking.estimatedDelivery).toLocaleDateString('en-AU', {
         year: 'numeric',

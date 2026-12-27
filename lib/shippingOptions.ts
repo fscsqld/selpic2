@@ -75,9 +75,9 @@ export const shippingOptions: ShippingOption[] = [
   {
     id: 'local-pickup',
     name: 'Click & Collect (Mansfield)',
-    description: 'Collect from Mansfield store',
+    description: 'Collect from Mansfield store, Mon–Fri 9am–3pm',
     price: 0.0,
-    deliveryTime: 'Store hours',
+    deliveryTime: 'Mon–Fri 9am–3pm',
     tracking: false,
     insurance: false
   }
