@@ -10,6 +10,7 @@ import {
 } from '@/lib/server/productReviewsStore'
 import {
   defaultReviewDisplayName,
+  memberCanWriteOrderReview,
   normalizeReviewEmail,
   orderCanLeaveReview,
   orderContainsProduct,
@@ -26,21 +27,16 @@ type Ctx = { params: Promise<{ orderId: string }> }
 
 const WINDOW_MS = 10 * 60 * 1000
 const MAX_WRITES = 12
+const SIGN_IN_TO_REVIEW = 'Please sign in with the email used for this order to leave a review.'
 
-async function resolveReviewEmail(req: Request, bodyEmail?: unknown): Promise<string> {
+async function resolveMemberReviewEmail(): Promise<string> {
   const sessionUser = await getSupabaseSessionUser()
-  if (sessionUser?.email) return normalizeReviewEmail(sessionUser.email)
-  if (typeof bodyEmail === 'string') return normalizeReviewEmail(bodyEmail)
-  const url = new URL(req.url)
-  return normalizeReviewEmail(url.searchParams.get('email'))
+  return normalizeReviewEmail(sessionUser?.email)
 }
 
-function emailsMatch(orderEmail: unknown, provided: string): boolean {
-  return Boolean(provided) && normalizeReviewEmail(orderEmail) === provided
-}
-
-/** Customer: reviews already left for this order. */
+/** Customer: reviews already left for this order. Members only. */
 export async function GET(req: Request, ctx: Ctx) {
+  void req
   const { orderId: raw } = await ctx.params
   const orderId = String(raw || '').trim()
   if (!orderId) {
@@ -48,13 +44,13 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 
   try {
-    const email = await resolveReviewEmail(req)
+    const email = await resolveMemberReviewEmail()
     if (!email || !isValidCheckoutEmail(email)) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      return NextResponse.json({ error: SIGN_IN_TO_REVIEW }, { status: 401 })
     }
 
     const order = await loadLedgerOrder(orderId)
-    if (!order || !emailsMatch(order.customer?.email, email)) {
+    if (!order || !memberCanWriteOrderReview(email, order.customer?.email)) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 })
     }
 
@@ -78,7 +74,7 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 }
 
-/** Customer: submit one pending review for a purchased product. */
+/** Customer: submit one pending review for a purchased product. Members only. */
 export async function POST(req: Request, ctx: Ctx) {
   if (!checkoutRequestOriginAllowed(req)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -101,16 +97,15 @@ export async function POST(req: Request, ctx: Ctx) {
       rating?: unknown
       comment?: unknown
       displayName?: unknown
-      email?: unknown
     }
 
-    const email = await resolveReviewEmail(req, body.email)
+    const email = await resolveMemberReviewEmail()
     if (!email || !isValidCheckoutEmail(email)) {
-      return NextResponse.json({ error: 'Please confirm the checkout email for this order.' }, { status: 401 })
+      return NextResponse.json({ error: SIGN_IN_TO_REVIEW }, { status: 401 })
     }
 
     const order = await loadLedgerOrder(orderId)
-    if (!order || !emailsMatch(order.customer?.email, email)) {
+    if (!order || !memberCanWriteOrderReview(email, order.customer?.email)) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 })
     }
     if (!orderCanLeaveReview(order)) {

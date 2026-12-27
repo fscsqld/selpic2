@@ -41,6 +41,13 @@ export function normalizeReviewEmail(value: unknown): string {
   return normalizeCheckoutEmail(typeof value === 'string' ? value : '')
 }
 
+/** Reviews are written only by a signed-in customer whose session email matches the order. */
+export function memberCanWriteOrderReview(sessionEmail: unknown, orderEmail: unknown): boolean {
+  const session = normalizeReviewEmail(sessionEmail)
+  const order = normalizeReviewEmail(orderEmail)
+  return Boolean(session) && session === order
+}
+
 export function parseReviewRating(value: unknown): number | null {
   const numeric = typeof value === 'number' ? value : Number(value)
   if (!Number.isInteger(numeric) || numeric < 1 || numeric > 5) return null

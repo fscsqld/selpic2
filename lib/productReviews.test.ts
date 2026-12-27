@@ -3,6 +3,7 @@ import type { OrderRecord } from '@/lib/store'
 import {
   aggregatePublishedReviews,
   defaultReviewDisplayName,
+  memberCanWriteOrderReview,
   orderCanLeaveReview,
   orderContainsProduct,
   parseReviewRating,
@@ -72,6 +73,12 @@ describe('productReviews helpers', () => {
     expect(sanitizeReviewComment('Nice labels. '.repeat(30)).length).toBeLessThanOrEqual(200)
     expect(defaultReviewDisplayName('Mina Park')).toBe('Mina')
     expect(defaultReviewDisplayName('')).toBe('Selpic customer')
+  })
+
+  it('lets only a signed-in customer whose email matches the order write a review', () => {
+    expect(memberCanWriteOrderReview('Mina@example.com', 'mina@example.com')).toBe(true)
+    expect(memberCanWriteOrderReview('', 'mina@example.com')).toBe(false)
+    expect(memberCanWriteOrderReview('other@example.com', 'mina@example.com')).toBe(false)
   })
 
   it('allows reviews only after website collection or delivery', () => {

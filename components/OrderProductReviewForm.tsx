@@ -1,10 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { Star } from 'lucide-react'
 import type { OrderRecord } from '@/lib/store'
+import { useUserAuth } from '@/lib/userAuth'
+import { customerLoginHrefWithNext } from '@/lib/storefrontLoginNext'
 import {
   defaultReviewDisplayName,
+  memberCanWriteOrderReview,
   orderCanLeaveReview,
   uniqueOrderProductIds,
 } from '@/lib/productReviews'
@@ -17,7 +21,30 @@ type ExistingReview = {
   status: string
 }
 
+function guestRegisterHref(email: string, orderId: string): string {
+  const params = new URLSearchParams()
+  const trimmed = email.trim().toLowerCase()
+  if (trimmed) params.set('email', trimmed)
+  params.set('next', `/orders/${encodeURIComponent(orderId)}`)
+  return `/register?${params.toString()}`
+}
+
 export default function OrderProductReviewForm({ order }: { order: OrderRecord }) {
+  const { isLoggedIn, user } = useUserAuth()
+  const [authReady, setAuthReady] = useState(false)
+
+  useEffect(() => {
+    const persistApi = useUserAuth.persist
+    if (!persistApi) {
+      setAuthReady(true)
+      return
+    }
+    if (persistApi.hasHydrated()) {
+      setAuthReady(true)
+      return
+    }
+    return persistApi.onFinishHydration(() => setAuthReady(true))
+  }, [])
   const productIds = useMemo(() => uniqueOrderProductIds(order), [order])
   const itemName = useMemo(() => {
     const map = new Map<string, string>()
@@ -36,8 +63,11 @@ export default function OrderProductReviewForm({ order }: { order: OrderRecord }
   const [busyId, setBusyId] = useState('')
   const [message, setMessage] = useState('')
 
-  const email = String(order.customer?.email || '').trim()
+  const orderEmail = String(order.customer?.email || '').trim()
+  const sessionEmail = String(user?.email || '').trim()
   const canReview = orderCanLeaveReview(order)
+  const signedInAsBuyer = Boolean(isLoggedIn && memberCanWriteOrderReview(sessionEmail, orderEmail))
+  const orderPath = `/orders/${encodeURIComponent(order.id)}`
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -56,14 +86,14 @@ export default function OrderProductReviewForm({ order }: { order: OrderRecord }
   }, [order.customer?.name, productIds])
 
   useEffect(() => {
-    if (!email || !order.id) return
+    if (!signedInAsBuyer || !order.id) return
     let cancelled = false
     const load = async () => {
       try {
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(order.id)}/reviews?email=${encodeURIComponent(email)}`,
-          { credentials: 'include', cache: 'no-store' }
-        )
+        const res = await fetch(`/api/orders/${encodeURIComponent(order.id)}/reviews`, {
+          credentials: 'include',
+          cache: 'no-store',
+        })
         const data = await res.json().catch(() => ({}))
         if (cancelled) return
         if (!res.ok) {
@@ -80,7 +110,7 @@ export default function OrderProductReviewForm({ order }: { order: OrderRecord }
     return () => {
       cancelled = true
     }
-  }, [email, order.id])
+  }, [signedInAsBuyer, order.id])
 
   if (!canReview) {
     if (order.status === 'cancelled') return null
@@ -88,6 +118,51 @@ export default function OrderProductReviewForm({ order }: { order: OrderRecord }
       <div className="bg-white rounded-2xl border border-gray-200 p-6">
         <h2 className="text-lg font-semibold text-gray-900 mb-2">Leave a review</h2>
         <p className="text-sm text-gray-600">You can leave a short review after this order is collected or delivered.</p>
+      </div>
+    )
+  }
+
+  if (!authReady) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-2">Leave a review</h2>
+        <p className="text-sm text-gray-600">Checking your account…</p>
+      </div>
+    )
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-2">Leave a review</h2>
+        <p className="text-sm text-gray-600 mb-4">
+          Create an account or sign in with the same email used for this order, then leave a short review.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href={guestRegisterHref(orderEmail, order.id)}
+            className="inline-flex items-center px-4 py-2 rounded-lg bg-purple-600 text-white text-sm font-semibold hover:bg-purple-700"
+          >
+            Create an account
+          </Link>
+          <Link
+            href={customerLoginHrefWithNext(orderPath)}
+            className="inline-flex items-center px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm font-semibold text-gray-800 hover:bg-gray-50"
+          >
+            Sign in
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (!signedInAsBuyer) {
+    return (
+      <div className="bg-white rounded-2xl border border-gray-200 p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-2">Leave a review</h2>
+        <p className="text-sm text-gray-600">
+          Sign in with the email used for this order to leave a review.
+        </p>
       </div>
     )
   }
@@ -110,7 +185,6 @@ export default function OrderProductReviewForm({ order }: { order: OrderRecord }
           rating: draft.rating,
           comment: draft.comment,
           displayName: draft.displayName,
-          email,
         }),
       })
       const data = await res.json().catch(() => ({}))

@@ -17,12 +17,17 @@ function escHtml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-export function buildGuestRegisterUrl(email: string, siteOrigin = COMPANY_WEBSITE_URL): string {
+export function buildGuestRegisterUrl(
+  email: string,
+  siteOrigin = COMPANY_WEBSITE_URL,
+  orderId?: string
+): string {
   const origin = siteOrigin.replace(/\/$/, '')
   const params = new URLSearchParams()
   const trimmed = email.trim().toLowerCase()
   if (trimmed) params.set('email', trimmed)
-  params.set('next', '/orders')
+  const id = String(orderId || '').trim()
+  params.set('next', id ? `/orders/${encodeURIComponent(id)}` : '/orders')
   return `${origin}/register?${params.toString()}`
 }
 
@@ -91,14 +96,12 @@ function accountSectionHtml(
   }
 
   const email = String(order.customer?.email || '').trim()
-  const registerUrl = escHtml(buildGuestRegisterUrl(email))
-  const lookupUrl = escHtml(`${COMPANY_WEBSITE_URL}/orders`)
+  const registerUrl = escHtml(buildGuestRegisterUrl(email, COMPANY_WEBSITE_URL, order.id))
   return `
   <div style="margin:20px 0 0;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
     <p style="margin:0 0 8px;"><strong>Keep this order with you</strong></p>
-    <p style="margin:0 0 12px;color:#334155;">If you create a Selpic account with the same email used for this order, your previous orders appear in Order history after you sign in.</p>
-    <p style="margin:0 0 10px;"><a href="${registerUrl}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;">Create an account</a></p>
-    <p style="margin:0;font-size:13px;color:#64748b;">Prefer not to register? Look up this order with the order number and checkout email or phone: <a href="${lookupUrl}" style="color:#4f46e5;">${lookupUrl}</a>.</p>
+    <p style="margin:0 0 12px;color:#334155;">Create a Selpic account with the same email used for this order. After you sign in, the order appears in Order history and you can leave a short review.</p>
+    <p style="margin:0;"><a href="${registerUrl}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;">Create an account</a></p>
   </div>`
 }
 
@@ -115,6 +118,10 @@ export function buildFulfillmentCompleteEmailHtml(
   const tracked = orderRequiresTrackingNumber(order)
   const shopAgainUrl = escHtml(buildShopAgainUrl())
   const reviewUrl = escHtml(buildOrderReviewUrl(order.id))
+  const reviewHtml =
+    audience === 'member'
+      ? `<p style="margin:0 0 16px;font-size:14px;color:#334155;">If you have a moment, a short review helps other customers. <a href="${reviewUrl}" style="color:#4f46e5;">Leave a review</a>.</p>`
+      : `<p style="margin:0 0 16px;font-size:14px;color:#334155;">If you have a moment, a short review helps other customers. Create an account with the same email used for this order, then leave a review from Order history.</p>`
 
   const headline =
     kind === 'collected'
@@ -151,7 +158,7 @@ export function buildFulfillmentCompleteEmailHtml(
   </ul>
   ${orderItemsHtml(order)}
   <p style="margin:0 0 12px;"><a href="${shopAgainUrl}" style="display:inline-block;background:#0f766e;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;">Shop again</a></p>
-  <p style="margin:0 0 16px;font-size:14px;color:#334155;">If you have a moment, a short review helps other customers. <a href="${reviewUrl}" style="color:#4f46e5;">Leave a review</a>. If the order page asks you to look it up, use this order number and your checkout email.</p>
+  ${reviewHtml}
   ${accountSectionHtml(order, audience)}
   <p style="margin:20px 0 0;">Thank you again for choosing Selpic. We would be glad to help with your next order.</p>
 </div>`

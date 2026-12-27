@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import Header from '@/components/Header'
@@ -43,6 +43,20 @@ export default function OrderDetailPage() {
   const promoCodes = useContentStore((s) => s.promoCodes)
   const { isLoggedIn, user } = useUserAuth()
   const { ledgerSyncDone } = useCustomerOrdersLedgerSync()
+  const [authReady, setAuthReady] = useState(false)
+
+  useEffect(() => {
+    const persistApi = useUserAuth.persist
+    if (!persistApi) {
+      setAuthReady(true)
+      return
+    }
+    if (persistApi.hasHydrated()) {
+      setAuthReady(true)
+      return
+    }
+    return persistApi.onFinishHydration(() => setAuthReady(true))
+  }, [])
 
   const orderId = Array.isArray(params?.orderId) ? params.orderId[0] : params?.orderId
   const order = orders.find(o => o.id === orderId)
@@ -71,7 +85,7 @@ export default function OrderDetailPage() {
   }
 
   // Wait for hydration before showing not found
-  if (!_hasHydrated) {
+  if (!_hasHydrated || !authReady) {
     return (
       <div className="min-h-screen bg-gray-50">
         <Header />
@@ -108,18 +122,43 @@ export default function OrderDetailPage() {
           <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center">
             <h1 className="text-2xl font-semibold text-gray-900 mb-2">{t('ordersPage.notFound')}</h1>
             <p className="text-sm text-gray-600">
-              If you checked out as a guest, look up this order with the order number and checkout email or phone.
+              {isLoggedIn
+                ? 'This order is not in your order history. Check that you signed in with the email used at checkout.'
+                : 'Sign in or create an account with the same email used for this order to see it in Order history.'}
             </p>
-            <button
-              onClick={() =>
-                router.push(
-                  orderId ? `/orders?orderId=${encodeURIComponent(orderId)}` : '/orders'
-                )
-              }
-              className="mt-4 inline-flex items-center px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
-            >
-              Look up this order
-            </button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              {!isLoggedIn ? (
+                <button
+                  onClick={() =>
+                    router.push(
+                      orderId
+                        ? `/login?next=${encodeURIComponent(`/orders/${orderId}`)}`
+                        : '/login?next=%2Forders'
+                    )
+                  }
+                  className="inline-flex items-center px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
+                >
+                  Sign in
+                </button>
+              ) : (
+                <button
+                  onClick={() => router.push('/orders')}
+                  className="inline-flex items-center px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
+                >
+                  Order history
+                </button>
+              )}
+              <button
+                onClick={() =>
+                  router.push(
+                    orderId ? `/orders?orderId=${encodeURIComponent(orderId)}` : '/orders'
+                  )
+                }
+                className="inline-flex items-center px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
+              >
+                Look up this order
+              </button>
+            </div>
           </div>
         </div>
       </div>
