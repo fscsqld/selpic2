@@ -32,6 +32,12 @@ export default function OrdersPage() {
   const [lookupPhone, setLookupPhone] = useState('')
   const [lookupError, setLookupError] = useState('')
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const id = (params.get('orderId') || '').trim()
+    if (id) setLookupId(id)
+  }, [])
+
   const myOrders = useMemo(() => {
     if (!isLoggedIn || !user?.email) return []
     const userEmail = normalizeEmail(user.email)

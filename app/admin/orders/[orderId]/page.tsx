@@ -12,7 +12,6 @@ import { useTranslation } from '@/lib/useTranslation'
 import { getColorName } from '@/lib/colorUtils'
 import { getOrderItemLineMoney } from '@/lib/orderItemLineTotals'
 import { getCustomizationSurchargeLabel } from '@/lib/orderCustomizationSurcharge'
-import { useContentStore } from '@/lib/contentStore'
 import CustomizationDisplayLines from '@/components/CustomizationDisplayLines'
 import { getOrderItemCustomizationDisplayLines } from '@/lib/mixedLabelsCartDisplay'
 import { ArrowLeft, Package, Truck, User, MapPin, CreditCard, Calendar, DollarSign, MessageSquare, Printer, Copy, X, Check } from 'lucide-react'
@@ -38,8 +37,12 @@ import {
   formatPreorderDispatchSummaryLines,
   getEarliestPreorderShipsFrom,
 } from '@/lib/orderPreorderFulfillment'
-import { resolveOrderCustomerGreetingName } from '@/lib/formatCustomerDisplayName'
+import { buildPickupReadySms } from '@/lib/pickupReadySms'
 import { logAdminActivity } from '@/lib/logAdminActivity'
+import {
+  fulfillmentCompleteRetryNeeded,
+  orderCanMarkDelivered,
+} from '@/lib/orders/fulfillmentCompleteEligibility'
 
 const LABEL_SLOT_OPTIONS: Array<{ value: AdminShippingLabelSlot; label: string }> = [
   { value: 'top-left', label: 'Top left' },
@@ -75,7 +78,6 @@ export default function AdminOrderDetailPage() {
     mergeOrdersFromServer,
   } = useStore()
   const performedBy = adminUser?.username || 'admin'
-  const { getDefaultPickupLocation } = useContentStore()
   const [isLoading, setIsLoading] = useState(false)
   const [showCustomerMessage, setShowCustomerMessage] = useState(false)
   const [isSendingReceipt, setIsSendingReceipt] = useState(false)
@@ -358,76 +360,7 @@ export default function AdminOrderDetailPage() {
 
   const isClickAndCollect = isOrderClickAndCollect(order)
 
-  const generateCustomerMessage = () => {
-    const customerName = resolveOrderCustomerGreetingName(order.customer)
-    const phoneNumber = order.customer.phone
-    const orderId = order.id
-    const orderDate = new Date(order.createdAtIso).toLocaleDateString('en-AU', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    })
-    const itemList = order.items.map(item => `- ${item.name} (Qty: ${item.quantity})`).join('\n')
-    
-    // Get pickup location from content store
-    const pickupLocation = getDefaultPickupLocation()
-    
-    // Format business hours
-    const formatBusinessHours = () => {
-      if (!pickupLocation?.businessHours) {
-        return 'Monday - Friday: 9:00 AM - 3:00 PM\nSaturday: Closed\nSunday: Closed'
-      }
-      
-      const days = [
-        { key: 'monday', label: 'Monday' },
-        { key: 'tuesday', label: 'Tuesday' },
-        { key: 'wednesday', label: 'Wednesday' },
-        { key: 'thursday', label: 'Thursday' },
-        { key: 'friday', label: 'Friday' },
-        { key: 'saturday', label: 'Saturday' },
-        { key: 'sunday', label: 'Sunday' }
-      ]
-      
-      return days.map(day => {
-        const hours = pickupLocation.businessHours[day.key as keyof typeof pickupLocation.businessHours]
-        if (!hours || hours.closed) {
-          return `${day.label}: Closed`
-        }
-        return `${day.label}: ${hours.open} - ${hours.close}`
-      }).join('\n')
-    }
-    
-    const storeAddress = pickupLocation
-      ? `${pickupLocation.address}\n${pickupLocation.suburb}, ${pickupLocation.state} ${pickupLocation.postcode}\n${pickupLocation.country}`
-      : '7 Harvest St, Mansfield, QLD 4122, Australia'
-    
-    const storeName = pickupLocation?.name || 'Mansfield Store'
-    const businessHours = formatBusinessHours()
-    
-    return `Hi ${customerName},
-
-Your order ${orderId} is ready for pickup!
-
-Order Date: ${orderDate}
-
-Items:
-${itemList}
-
-You can collect your order from our ${storeName} during business hours. Please bring a valid ID for verification.
-
-Store Location:
-${storeAddress}
-
-Business Hours:
-${businessHours}
-
-If you have any questions, please contact us.
-
-Thank you for your order!
-
-Selpic Team`
-  }
+  const generateCustomerMessage = () => buildPickupReadySms(order)
 
   const handleCopyMessage = () => {
     const message = generateCustomerMessage()
@@ -443,7 +376,7 @@ Selpic Team`
   }
 
   const patchLedgerStatus = async (
-    next: 'approved' | 'processing' | 'shipped' | 'ready_for_collection' | 'collected'
+    next: 'approved' | 'processing' | 'shipped' | 'ready_for_collection' | 'collected' | 'delivered'
   ) => {
     if (!canWriteOrders) {
       denyOrderWrite()
@@ -465,6 +398,13 @@ Selpic Team`
       alert('Ready for collection / Collected are only for Click & Collect orders.')
       return
     }
+    if (next === 'delivered' && !orderCanMarkDelivered(order)) {
+      alert(
+        'Delivered / Complete is only for delivery orders that are already Shipped. Tracked orders also need a tracking number.'
+      )
+      return
+    }
+    const previousCompleteSent = Boolean(order.fulfillmentCompleteNotification?.sent)
     setStatusSaving(true)
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(order.id)}`, {
@@ -480,8 +420,36 @@ Selpic Team`
       if (data.order) {
         mergeOrdersFromServer([data.order])
       }
+      if (
+        (next === 'collected' || next === 'delivered') &&
+        data.order?.fulfillmentCompleteNotification?.sent &&
+        !previousCompleteSent
+      ) {
+        void logAdminActivity({
+          action: 'order_fulfillment_complete_notified',
+          target: order.id,
+          field: 'status',
+          oldValue: order.status,
+          newValue: next,
+          description: `Fulfillment complete email → ${order.customer.email} (${next}, ${data.order.fulfillmentCompleteNotification.audience || 'unknown'})`,
+        })
+      }
+      if (next === 'ready_for_collection') {
+        setShowCustomerMessage(true)
+      }
       if (typeof data.warning === 'string' && data.warning) {
         alert(data.warning)
+      } else if (
+        (next === 'collected' || next === 'delivered') &&
+        data.order?.fulfillmentCompleteNotification?.sent
+      ) {
+        alert(
+          next === 'collected'
+            ? 'Order marked Collected. A collection thank-you email was sent to the customer.'
+            : orderRequiresTrackingNumber(order)
+              ? 'Order marked Delivered. A delivery thank-you email was sent to the customer.'
+              : 'Order marked Complete. A thank-you email was sent to the customer.'
+        )
       }
     } catch (e) {
       alert(e instanceof Error ? e.message : 'Failed to update status')
@@ -598,6 +566,7 @@ Selpic Team`
                 order.status === 'shipped' ? 'bg-green-100 text-green-800' :
                 order.status === 'ready_for_collection' ? 'bg-sky-100 text-sky-800' :
                 order.status === 'collected' ? 'bg-teal-100 text-teal-800' :
+                order.status === 'delivered' ? 'bg-emerald-100 text-emerald-800' :
                 'bg-red-100 text-red-800'
               }`}>
                 {order.status.replace(/_/g, ' ').toUpperCase()}
@@ -625,14 +594,17 @@ Selpic Team`
                       disabled={
                         !canWriteOrders ||
                         statusSaving ||
-                        order.status === 'collected' ||
-                        order.status === 'cancelled'
+                        order.status === 'cancelled' ||
+                        (order.status === 'collected' &&
+                          !fulfillmentCompleteRetryNeeded(order))
                       }
                       onClick={() => patchLedgerStatus('collected')}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-1.5 text-sm font-medium text-teal-900 hover:bg-teal-100 disabled:opacity-50"
                     >
                       <Check className="w-4 h-4" />
-                      Collected
+                      {order.status === 'collected' && fulfillmentCompleteRetryNeeded(order)
+                        ? 'Retry collection email'
+                        : 'Collected'}
                     </button>
                   </>
                 ) : (
@@ -644,6 +616,7 @@ Selpic Team`
                         statusSaving ||
                         order.status === 'processing' ||
                         order.status === 'shipped' ||
+                        order.status === 'delivered' ||
                         order.status === 'cancelled'
                       }
                       onClick={() => patchLedgerStatus('processing')}
@@ -654,21 +627,58 @@ Selpic Team`
                     </button>
                     <button
                       type="button"
-                      disabled={!canWriteOrders || statusSaving || order.status === 'shipped' || order.status === 'cancelled'}
+                      disabled={
+                        !canWriteOrders ||
+                        statusSaving ||
+                        order.status === 'shipped' ||
+                        order.status === 'delivered' ||
+                        order.status === 'cancelled'
+                      }
                       onClick={() => patchLedgerStatus('shipped')}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-green-300 bg-green-50 px-3 py-1.5 text-sm font-medium text-green-900 hover:bg-green-100 disabled:opacity-50"
                     >
                       <Truck className="w-4 h-4" />
                       Shipped
                     </button>
+                    <button
+                      type="button"
+                      disabled={
+                        !canWriteOrders ||
+                        statusSaving ||
+                        order.status === 'cancelled' ||
+                        (!orderCanMarkDelivered(order) &&
+                          !(order.status === 'delivered' && fulfillmentCompleteRetryNeeded(order)))
+                      }
+                      onClick={() => patchLedgerStatus('delivered')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      {order.status === 'delivered' && fulfillmentCompleteRetryNeeded(order)
+                        ? orderRequiresTrackingNumber(order)
+                          ? 'Retry delivery email'
+                          : 'Retry completion email'
+                        : orderRequiresTrackingNumber(order)
+                          ? 'Delivered'
+                          : 'Complete'}
+                    </button>
                   </>
                 )}
               </div>
               <p className="max-w-xs text-right text-xs text-gray-500">
                 {isClickAndCollect
-                  ? 'Ready for collection emails the customer once. Mark Collected after pickup.'
-                  : 'Updates Supabase only. Does not resend customer emails (confirmation and receipt were sent at checkout).'}
+                  ? 'Ready for collection emails the customer once. Then send the pickup SMS from your phone and ask them to reply with a collection date and time. Mark Collected after pickup to send the thank-you email.'
+                  : orderRequiresTrackingNumber(order)
+                    ? 'Shipped emails tracking once. After the parcel arrives, mark Delivered to send a thank-you email.'
+                    : 'Shipped emails the customer once. After the delivery window, mark Complete to send the thank-you email.'}
               </p>
+              {order.fulfillmentCompleteNotification && (
+                <p className="max-w-xs text-right text-xs text-gray-500">
+                  Completion email:{' '}
+                  {order.fulfillmentCompleteNotification.sent
+                    ? `sent${order.fulfillmentCompleteNotification.audience ? ` (${order.fulfillmentCompleteNotification.audience})` : ''}`
+                    : order.fulfillmentCompleteNotification.status || 'not sent'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1471,7 +1481,8 @@ Selpic Team`
                       order.status === 'processing' ||
                       order.status === 'ready_for_collection' ||
                       order.status === 'collected' ||
-                      order.status === 'shipped'
+                      order.status === 'shipped' ||
+                      order.status === 'delivered'
                     }
                     className="w-full px-4 py-2 text-sm bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
@@ -1501,24 +1512,55 @@ Selpic Team`
                         disabled={
                           !canWriteOrders ||
                           statusSaving ||
-                          order.status === 'collected' ||
-                          order.status === 'cancelled'
+                          order.status === 'cancelled' ||
+                          (order.status === 'collected' &&
+                            !fulfillmentCompleteRetryNeeded(order))
                         }
                         className="w-full px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
-                        Mark Collected
+                        {order.status === 'collected' && fulfillmentCompleteRetryNeeded(order)
+                          ? 'Retry collection email'
+                          : 'Mark Collected'}
                       </button>
                     </>
                   ) : (
+                    <>
                     <button
                       onClick={() => {
                         void patchLedgerStatus('shipped')
                       }}
-                      disabled={!canWriteOrders || statusSaving || order.status === 'shipped'}
+                      disabled={
+                        !canWriteOrders ||
+                        statusSaving ||
+                        order.status === 'shipped' ||
+                        order.status === 'delivered'
+                      }
                       className="w-full px-4 py-2 text-sm bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       Mark as Shipped
                     </button>
+                    <button
+                      onClick={() => {
+                        void patchLedgerStatus('delivered')
+                      }}
+                      disabled={
+                        !canWriteOrders ||
+                        statusSaving ||
+                        order.status === 'cancelled' ||
+                        (!orderCanMarkDelivered(order) &&
+                          !(order.status === 'delivered' && fulfillmentCompleteRetryNeeded(order)))
+                      }
+                      className="w-full px-4 py-2 text-sm bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      {order.status === 'delivered' && fulfillmentCompleteRetryNeeded(order)
+                        ? orderRequiresTrackingNumber(order)
+                          ? 'Retry delivery email'
+                          : 'Retry completion email'
+                        : orderRequiresTrackingNumber(order)
+                          ? 'Mark Delivered'
+                          : 'Mark Complete'}
+                    </button>
+                    </>
                   )}
                   {isClickAndCollect && (
                     <button
@@ -1526,7 +1568,7 @@ Selpic Team`
                       className="w-full px-4 py-2 text-sm bg-orange-600 text-white rounded-lg hover:bg-orange-700 transition-colors flex items-center justify-center gap-2"
                     >
                       <MessageSquare className="w-4 h-4" />
-                      Generate Customer Message
+                      Send pickup SMS
                     </button>
                   )}
                   <Link
@@ -1548,7 +1590,7 @@ Selpic Team`
               <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
                 <h2 className="text-2xl font-semibold text-gray-900 flex items-center gap-2">
                   <MessageSquare className="w-6 h-6 text-orange-600" />
-                  Customer Notification Message
+                  Pickup ready SMS
                 </h2>
                 <button
                   onClick={() => setShowCustomerMessage(false)}
@@ -1635,9 +1677,9 @@ Selpic Team`
                     <strong>Instructions:</strong>
                   </p>
                   <ul className="text-sm text-blue-800 space-y-1 list-disc list-inside">
-                    <li><strong>Mobile:</strong> Click "Send SMS (Mobile)" to open your SMS app with the message pre-filled.</li>
+                    <li><strong>Mobile:</strong> Click "Send SMS (Mobile)" to open your SMS app with the pickup-ready message pre-filled. Send it yourself.</li>
+                    <li>The message asks the customer to reply with the date and time they plan to collect.</li>
                     <li><strong>Desktop:</strong> Click "Copy to Clipboard" and paste into your messaging app.</li>
-                    <li>You can also print this page for your records.</li>
                   </ul>
                 </div>
               </div>

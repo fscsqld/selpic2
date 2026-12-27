@@ -30,6 +30,7 @@ export function calculateUserTotalSales(
     'shipped',
     'ready_for_collection',
     'collected',
+    'delivered',
   ])
   const normalizedEmail = (userEmail || '').trim().toLowerCase()
   // Seed shop profiles historically shared one phone — email-only match for those rows.

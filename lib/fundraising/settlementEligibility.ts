@@ -14,6 +14,7 @@ const PAID_LIKE = new Set([
   'shipped',
   'ready_for_collection',
   'collected',
+  'delivered',
 ])
 
 export function orderStatusLower(order: OrderRecord): string {

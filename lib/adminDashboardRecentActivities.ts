@@ -39,6 +39,9 @@ export const DASHBOARD_IMPORTANT_ACTIONS = [
   'agent_site_review_completed',
   'traffic_internal_visitor_marked',
   'traffic_internal_visitor_unmarked',
+  'order_fulfillment_complete_notified',
+  'product_review_published',
+  'product_review_hidden',
 ] as const satisfies ReadonlyArray<ActivityLog['action']>
 
 export type DashboardImportantAction = (typeof DASHBOARD_IMPORTANT_ACTIONS)[number]
@@ -153,6 +156,12 @@ export function formatImportantActivityTitle(log: ActivityLog): string {
       return 'Internal traffic browser marked'
     case 'traffic_internal_visitor_unmarked':
       return 'Internal traffic browser unmarked'
+    case 'order_fulfillment_complete_notified':
+      return 'Fulfillment complete email sent'
+    case 'product_review_published':
+      return 'Product review published'
+    case 'product_review_hidden':
+      return 'Product review hidden'
     default:
       return 'Admin activity'
   }
@@ -232,7 +241,11 @@ export function importantActivityTone(action: ActivityLog['action']): DashboardA
     case 'promo_code_created':
     case 'media_uploaded':
     case 'fundraising_document_sent':
+    case 'order_fulfillment_complete_notified':
+    case 'product_review_published':
       return 'success'
+    case 'product_review_hidden':
+      return 'warning'
     default:
       return 'info'
   }

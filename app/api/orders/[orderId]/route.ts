@@ -9,6 +9,11 @@ import { buildOrdersTableUpdate } from '@/lib/orders/orderDbColumns'
 import { orderRequiresTrackingNumber, isOrderClickAndCollect } from '@/lib/shipping/shippingSnapshot'
 import { shouldSendCustomerOrderEmail } from '@/lib/orders/customerOrderEmailPolicy'
 import { sendShippingNotificationEmailForOrder } from '@/lib/server/shippingNotificationEmail'
+import {
+  fulfillmentCompleteKindForStatus,
+  orderCanMarkDelivered,
+} from '@/lib/orders/fulfillmentCompleteEligibility'
+import { sendFulfillmentCompleteEmailForOrder } from '@/lib/server/fulfillmentCompleteEmail'
 
 type RouteContext = { params: Promise<{ orderId: string }> }
 
@@ -21,11 +26,16 @@ const PATCHABLE_STATUSES: OrderStatus[] = [
   'cancelled',
   'ready_for_collection',
   'collected',
+  'delivered',
 ]
 
 /** Statuses that send the one-time dispatch / ready-for-collection email. */
 function statusSendsDispatchEmail(status: OrderStatus): boolean {
   return status === 'shipped' || status === 'ready_for_collection'
+}
+
+function statusSendsFulfillmentCompleteEmail(status: OrderStatus): boolean {
+  return status === 'collected' || status === 'delivered'
 }
 
 async function sendDispatchAndPersist(
@@ -82,6 +92,71 @@ async function sendDispatchAndPersist(
       }
 }
 
+async function sendFulfillmentCompleteAndPersist(
+  sb: ReturnType<typeof getSupabaseAdmin>,
+  order: OrderRecord
+): Promise<{ order: OrderRecord; warning?: string }> {
+  if (order.fulfillmentCompleteNotification?.sent) return { order }
+
+  const kind = fulfillmentCompleteKindForStatus(order.status)
+  if (!kind) return { order }
+
+  if (!shouldSendCustomerOrderEmail(order)) {
+    return { order }
+  }
+
+  const result = await sendFulfillmentCompleteEmailForOrder(order, kind)
+  const now = new Date().toISOString()
+  const withNotification: OrderRecord = normalizeLedgerOrder({
+    ...order,
+    fulfillmentCompleteNotification: result.ok
+      ? {
+          sent: true,
+          sentAt: result.sentAt,
+          attempts: order.fulfillmentCompleteNotification?.attempts || 1,
+          status: 'sent',
+          lastAttempt: now,
+          kind,
+          audience: result.audience,
+        }
+      : {
+          sent: false,
+          attempts: order.fulfillmentCompleteNotification?.attempts || 1,
+          status: 'failed',
+          lastAttempt: now,
+          errorMessage: result.error,
+          kind,
+        },
+  })
+
+  const { error } = await sb
+    .from('orders')
+    .update(buildOrdersTableUpdate(withNotification))
+    .eq('id', order.id)
+  if (error) {
+    logAndSafeMessage('orders/orderId PATCH fulfillment complete persist', error)
+    return {
+      order: withNotification,
+      warning: result.ok
+        ? 'Completion email was sent, but its sent status could not be saved.'
+        : 'Order status was saved, but the completion email failed and its status could not be saved.',
+    }
+  }
+
+  const retryLabel =
+    kind === 'collected'
+      ? 'Collected'
+      : orderRequiresTrackingNumber(order)
+        ? 'Delivered'
+        : 'Complete'
+  return result.ok
+    ? { order: withNotification }
+    : {
+        order: withNotification,
+        warning: `Order was marked ${retryLabel.toLowerCase()}, but the completion email could not be sent. Retry by saving ${retryLabel} again.`,
+      }
+}
+
 /** Single order from Supabase ledger (admin only). */
 export async function GET(_request: Request, context: RouteContext) {
   const gate = await requireAdminPermission('orders:read')
@@ -125,6 +200,7 @@ export async function GET(_request: Request, context: RouteContext) {
 /**
  * Update canonical order status.
  * The first transition to shipped or ready_for_collection sends and records one dispatch notification.
+ * The first transition to collected (Click & Collect) or delivered (tracked) sends one completion email.
  */
 export async function PATCH(request: Request, context: RouteContext) {
   const gate = await requireAdminPermission('orders:write')
@@ -202,6 +278,35 @@ export async function PATCH(request: Request, context: RouteContext) {
         const retried = await sendDispatchAndPersist(sb, retrying)
         return NextResponse.json(retried)
       }
+      if (
+        statusSendsFulfillmentCompleteEmail(nextStatus) &&
+        shouldSendCustomerOrderEmail(previous) &&
+        !previous.fulfillmentCompleteNotification?.sent &&
+        previous.fulfillmentCompleteNotification?.status !== 'sending'
+      ) {
+        const now = new Date().toISOString()
+        const kind = fulfillmentCompleteKindForStatus(nextStatus)
+        const retrying: OrderRecord = normalizeLedgerOrder({
+          ...previous,
+          fulfillmentCompleteNotification: {
+            sent: false,
+            attempts: (previous.fulfillmentCompleteNotification?.attempts || 0) + 1,
+            status: 'sending',
+            lastAttempt: now,
+            ...(kind ? { kind } : {}),
+          },
+        })
+        const { error: retryClaimError } = await sb
+          .from('orders')
+          .update(buildOrdersTableUpdate(retrying))
+          .eq('id', orderId.trim())
+        if (retryClaimError) {
+          logAndSafeMessage('orders/orderId PATCH completion retry claim', retryClaimError)
+          return NextResponse.json({ error: SAFE_API_ERROR_MESSAGE }, { status: 500 })
+        }
+        const retried = await sendFulfillmentCompleteAndPersist(sb, retrying)
+        return NextResponse.json(retried)
+      }
       const order = normalizeLedgerOrder(previous)
       return NextResponse.json({ order })
     }
@@ -228,6 +333,16 @@ export async function PATCH(request: Request, context: RouteContext) {
         {
           error:
             'This order uses tracked shipping. Add a tracking number before marking it as shipped.',
+        },
+        { status: 400 }
+      )
+    }
+
+    if (nextStatus === 'delivered' && !orderCanMarkDelivered(previous)) {
+      return NextResponse.json(
+        {
+          error:
+            'Delivered / Complete is only for delivery orders that are already Shipped. Tracked orders also need a tracking number.',
         },
         { status: 400 }
       )
@@ -260,6 +375,19 @@ export async function PATCH(request: Request, context: RouteContext) {
               attempts: (previous.shippingNotification?.attempts || 0) + 1,
               status: 'sending' as const,
               lastAttempt: now,
+            },
+          }
+        : {}),
+      ...(statusSendsFulfillmentCompleteEmail(nextStatus) &&
+      shouldSendCustomerOrderEmail(previous) &&
+      !previous.fulfillmentCompleteNotification?.sent
+        ? {
+            fulfillmentCompleteNotification: {
+              sent: false,
+              attempts: (previous.fulfillmentCompleteNotification?.attempts || 0) + 1,
+              status: 'sending' as const,
+              lastAttempt: now,
+              kind: fulfillmentCompleteKindForStatus(nextStatus) || undefined,
             },
           }
         : {}),
@@ -302,6 +430,11 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (statusSendsDispatchEmail(nextStatus)) {
       const dispatched = await sendDispatchAndPersist(sb, updated)
       return NextResponse.json(dispatched)
+    }
+
+    if (statusSendsFulfillmentCompleteEmail(nextStatus)) {
+      const completed = await sendFulfillmentCompleteAndPersist(sb, updated)
+      return NextResponse.json(completed)
     }
 
     return NextResponse.json({ order: updated })

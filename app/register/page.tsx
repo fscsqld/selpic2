@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { sanitizeStorefrontLoginNext } from '@/lib/storefrontLoginNext'
 import { ArrowLeft, User, Lock, Eye, EyeOff, Mail, Phone, User as UserIcon, CheckCircle, AlertCircle, Shield, FileText, Home, ChevronDown, ChevronUp } from 'lucide-react'
 import { useUserAuth } from '@/lib/userAuth'
 import { useTranslation } from '@/lib/useTranslation'
@@ -74,6 +75,17 @@ export default function RegisterPage() {
   const [showTermsModal, setShowTermsModal] = useState(false)
   const [showAgreements, setShowAgreements] = useState(false)
   const [allAgreeChecked, setAllAgreeChecked] = useState(false)
+  const [postRegisterPath, setPostRegisterPath] = useState('/')
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const email = (params.get('email') || '').trim()
+    if (email.includes('@')) {
+      setFormData((prev) => (prev.email ? prev : { ...prev, email }))
+    }
+    const nextPath = sanitizeStorefrontLoginNext(params.get('next'))
+    if (nextPath) setPostRegisterPath(nextPath)
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -166,7 +178,7 @@ export default function RegisterPage() {
           } catch {
             /* non-fatal */
           }
-          router.replace('/')
+          router.replace(postRegisterPath)
           return
         }
 
@@ -267,6 +279,9 @@ export default function RegisterPage() {
           
           <h1 className="text-3xl font-light text-slate-900 mb-2 tracking-wide">Create your Selpic account</h1>
           <p className="text-slate-600">Register to save your details and track orders.</p>
+          <p className="mt-2 text-sm text-slate-600">
+            If you ordered as a guest, use the same email so your previous orders appear in Order history.
+          </p>
         </div>
 
         {/* 회원가입 폼 */}
@@ -311,6 +326,9 @@ export default function RegisterPage() {
                   />
                   <Mail className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400" size={20} />
                 </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  Use the email from your guest checkout to see those orders after you sign in.
+                </p>
               </div>
             </div>
 
@@ -587,7 +605,14 @@ export default function RegisterPage() {
             <div className="text-center pt-6">
               <p className="text-slate-600">
                 Already have an account?{' '}
-                <Link href="/login" className="text-purple-600 hover:text-purple-700 font-medium transition-colors duration-300">
+                <Link
+                  href={
+                    postRegisterPath !== '/'
+                      ? `/login?next=${encodeURIComponent(postRegisterPath)}`
+                      : '/login'
+                  }
+                  className="text-purple-600 hover:text-purple-700 font-medium transition-colors duration-300"
+                >
                   Sign in
                 </Link>
               </p>

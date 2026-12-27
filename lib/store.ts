@@ -180,6 +180,8 @@ export type OrderStatus =
   | 'ready_for_collection'
   /** Click & Collect: customer has collected the order */
   | 'collected'
+  /** Delivery: admin confirmed tracked arrival, or untracked window complete */
+  | 'delivered'
 
 /** Sales channel for unified order management (DB column `platform_source` mirrors this). */
 export type OrderPlatformSource = 'website' | 'etsy' | 'ebay' | 'amazon'
@@ -376,6 +378,17 @@ export interface OrderRecord {
     status?: 'sending' | 'sent' | 'failed'
     lastAttempt?: string
     errorMessage?: string
+  }
+  /** Pickup collected / tracked delivered thank-you email. */
+  fulfillmentCompleteNotification?: {
+    sent: boolean
+    sentAt?: string
+    attempts?: number
+    status?: 'sending' | 'sent' | 'failed'
+    lastAttempt?: string
+    errorMessage?: string
+    kind?: 'collected' | 'delivered'
+    audience?: 'member' | 'guest'
   }
   /** Market S pre-order ship-date delay notice emailed to the customer. */
   preorderDelayNotification?: {
@@ -1013,6 +1026,7 @@ export const useStore = create<Store>()(
             'shipped',
             'ready_for_collection',
             'collected',
+            'delivered',
             'cancelled',
           ].includes(status)
         if (shouldRecalculateGrade && order?.customer?.email) {

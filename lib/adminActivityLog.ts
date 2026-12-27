@@ -19,6 +19,9 @@ export type ActivityLogAction =
   | 'product_stock_adjusted'
   | 'product_preorder_updated'
   | 'order_preorder_delay_notified'
+  | 'order_fulfillment_complete_notified'
+  | 'product_review_published'
+  | 'product_review_hidden'
   | 'cms_content_created'
   | 'cms_content_updated'
   | 'cms_content_deleted'
@@ -109,6 +112,9 @@ export const SUPER_ADMIN_AUDIT_ACTIONS = [
   'product_stock_adjusted',
   'product_preorder_updated',
   'order_preorder_delay_notified',
+  'order_fulfillment_complete_notified',
+  'product_review_published',
+  'product_review_hidden',
   'cms_content_created',
   'cms_content_updated',
   'cms_content_deleted',

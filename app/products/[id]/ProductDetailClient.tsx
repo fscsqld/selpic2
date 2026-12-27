@@ -2,11 +2,10 @@
 
 import { useParams, useRouter } from 'next/navigation'
 import { useState, useEffect } from 'react'
-import { ArrowLeft, ShoppingCart, Star, Minus, Plus } from 'lucide-react'
+import { ArrowLeft, ShoppingCart, Minus, Plus } from 'lucide-react'
 import Link from 'next/link'
 import Header from '@/components/Header'
 import { useStore, type Product } from '@/lib/store'
-import { productCardHasCatalogRating } from '@/lib/productCardImageLayout'
 import { useMediaStore } from '@/lib/mediaStore'
 import { useTranslation } from '@/lib/useTranslation'
 import { useUserAuth } from '@/lib/userAuth'
@@ -20,11 +19,11 @@ import ProductDetailJsonLd from '@/components/ProductDetailJsonLd'
 import { getCustomizationPath, isCustomizationRequired } from '@/lib/productCustomization'
 import MarketSBaitCrossSell from '@/components/MarketSBaitCrossSell'
 import ProductLikeButton from '@/components/ProductLikeButton'
+import ProductReviewsSection, { ProductReviewSummary } from '@/components/ProductReviewsSection'
 import { isMarketSCatalogProduct } from '@/lib/marketSSubcategory'
 import { MARKET_S_HYGIENE_PDP } from '@/lib/marketSHygieneCopy'
 import { isProductOutOfStock } from '@/lib/likedProductStock'
 import { productColorFieldLabel } from '@/lib/stickerPrintColorLabel'
-import { formatReviewCountLabel } from '@/lib/reviewCountLabel'
 import {
   formatPreorderShipsFromLabel,
   getMarketSPreorderPurchaseLimit,
@@ -388,26 +387,7 @@ export default function ProductDetailClient({
               {product.name}
             </h1>
 
-            {/* 평점 */}
-            {productCardHasCatalogRating(product.rating) && (product.reviews || 0) > 0 ? (
-              <div className="flex items-center mb-4">
-                <div className="flex items-center">
-                  {[...Array(5)].map((_, i) => (
-                    <Star
-                      key={i}
-                      className={`w-5 h-5 ${
-                        i < Math.floor(product.rating || 0)
-                          ? 'text-yellow-400 fill-current'
-                          : 'text-gray-300'
-                      }`}
-                    />
-                  ))}
-                </div>
-                <span className="text-sm text-gray-600 ml-2">
-                  {product.rating} ({formatReviewCountLabel(product.reviews || 0)})
-                </span>
-              </div>
-            ) : null}
+            {productId ? <ProductReviewSummary productId={productId} /> : null}
 
             {/* 가격 */}
             <div className="mb-6">
@@ -689,6 +669,8 @@ export default function ProductDetailClient({
 
           </div>
         </div>
+
+        {productId ? <ProductReviewsSection productId={productId} /> : null}
       </div>
     </div>
   )

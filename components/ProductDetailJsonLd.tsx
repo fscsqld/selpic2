@@ -65,6 +65,32 @@ export default function ProductDetailJsonLd({
     storeShippingOptions,
     initialShippingOptions
   )
+  const [publishedRating, setPublishedRating] = useState<{ average: number; count: number }>({
+    average: 0,
+    count: 0,
+  })
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/products/${encodeURIComponent(productId)}/reviews`, {
+          cache: 'no-store',
+        })
+        const data = (await res.json().catch(() => ({}))) as { average?: number; count?: number }
+        if (cancelled) return
+        setPublishedRating({
+          average: typeof data.average === 'number' ? data.average : 0,
+          count: typeof data.count === 'number' ? data.count : 0,
+        })
+      } catch {
+        if (!cancelled) setPublishedRating({ average: 0, count: 0 })
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [productId])
   const json = useMemo(() => {
     const base = getSiteBase()
     const pageUrl = `${base}/products/${productId}`
@@ -111,15 +137,11 @@ export default function ProductDetailJsonLd({
       }
     }
 
-    if (
-      typeof product.rating === 'number' &&
-      typeof product.reviews === 'number' &&
-      product.reviews > 0
-    ) {
+    if (publishedRating.count > 0 && publishedRating.average > 0) {
       productNode.aggregateRating = {
         '@type': 'AggregateRating',
-        ratingValue: Number(product.rating).toFixed(1),
-        reviewCount: Math.max(1, Math.floor(product.reviews))
+        ratingValue: publishedRating.average.toFixed(1),
+        reviewCount: Math.max(1, Math.floor(publishedRating.count))
       }
     }
 
@@ -127,7 +149,7 @@ export default function ProductDetailJsonLd({
       '@context': 'https://schema.org',
       '@graph': [breadcrumb, productNode]
     })
-  }, [product, productId, shippingOptions])
+  }, [product, productId, shippingOptions, publishedRating])
 
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />
 }

@@ -171,7 +171,10 @@ export default function OrderTracking({
         <p className="mb-3 text-sm text-gray-600">
           Paste the tracking number (or AusPost track link) from{' '}
           <strong>MyPost Business</strong>. Provider defaults to Australia Post. Customer email
-          still sends when you mark the order <strong>Shipped</strong>.
+          still sends when you mark the order <strong>Shipped</strong>. After arrival, mark
+          <strong> Delivered</strong> on the order to send the thank-you email. Untracked letters use
+          <strong> Complete</strong> after the delivery window. Setting tracking to
+          Delivered here does not send that email.
         </p>
       )}
       <div className="space-y-3">

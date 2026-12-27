@@ -30,6 +30,8 @@ import type { AdminShippingLabelSlot } from '@/lib/shipping/buildAdminShippingLa
 import type { ShippingLabelOrientation } from '@/lib/shipping/shippingLabelOrientation'
 import { selectPostOfficeCutoffOrders } from '@/lib/shipping/postOfficeCutoffBatch'
 import { orderRequiresTrackingNumber, isOrderClickAndCollect } from '@/lib/shipping/shippingSnapshot'
+import { orderCanMarkDelivered } from '@/lib/orders/fulfillmentCompleteEligibility'
+import { logAdminActivity } from '@/lib/logAdminActivity'
 import { getShippingFulfillmentBadge } from '@/lib/shipping/shippingFulfillmentBadge'
 import { getShippingCarrierRecommendation } from '@/lib/shipping/shippingCarrierRecommend'
 
@@ -52,6 +54,7 @@ const statusColors: Record<string, string> = {
   shipped: 'bg-green-100 text-green-800',
   ready_for_collection: 'bg-sky-100 text-sky-800',
   collected: 'bg-teal-100 text-teal-800',
+  delivered: 'bg-emerald-100 text-emerald-800',
   cancelled: 'bg-red-100 text-red-800',
   approved: 'bg-indigo-100 text-indigo-800',
 }
@@ -411,6 +414,7 @@ export default function AdminOrdersPage() {
       if (typeof data.warning === 'string' && data.warning) {
         alert(data.warning)
       }
+      return data.order as OrderRecord | undefined
     },
     [mergeOrdersFromServer, performedBy]
   )
@@ -443,10 +447,35 @@ export default function AdminOrdersPage() {
         )
         return
       }
-      // Dispatch / ready-for-collection emails are server-owned (status + send + dedupe).
-      if (status === 'shipped' || status === 'ready_for_collection') {
+      if (status === 'delivered' && current && !orderCanMarkDelivered(current)) {
+        alert(
+          `Order ${orderId}: Delivered / Complete is only for delivery orders that are already Shipped. Tracked orders also need a tracking number.`
+        )
+        return
+      }
+      // Dispatch / completion emails are server-owned (status + send + dedupe).
+      if (
+        status === 'shipped' ||
+        status === 'ready_for_collection' ||
+        status === 'collected' ||
+        status === 'delivered'
+      ) {
         try {
-          await persistStatusToLedger(orderId, status)
+          const saved = await persistStatusToLedger(orderId, status)
+          if (
+            (status === 'collected' || status === 'delivered') &&
+            saved?.fulfillmentCompleteNotification?.sent &&
+            !current?.fulfillmentCompleteNotification?.sent
+          ) {
+            void logAdminActivity({
+              action: 'order_fulfillment_complete_notified',
+              target: orderId,
+              field: 'status',
+              oldValue: current?.status,
+              newValue: status,
+              description: `Fulfillment complete email → ${saved.customer?.email || current?.customer?.email || ''} (${status}, ${saved.fulfillmentCompleteNotification.audience || 'unknown'})`,
+            })
+          }
         } catch (e) {
           void syncOrdersFromSupabase()
           alert(e instanceof Error ? e.message : 'Failed to save status')
@@ -494,6 +523,7 @@ export default function AdminOrdersPage() {
         shipped: '배송',
         readyForCollection: '수령 준비 완료',
         collected: '수령 완료',
+        delivered: '배달 완료',
         cancelled: '취소',
         sortByDate: '날짜 정렬',
         newest: '(최신순)',
@@ -575,6 +605,7 @@ export default function AdminOrdersPage() {
         shipped: 'Shipped',
         readyForCollection: 'Ready for collection',
         collected: 'Collected',
+        delivered: 'Delivered',
         cancelled: 'Cancelled',
         sortByDate: 'Sort by Date',
         newest: '(Newest)',
@@ -1225,6 +1256,7 @@ export default function AdminOrdersPage() {
                   <option value="shipped">{T.shipped}</option>
                   <option value="ready_for_collection">{T.readyForCollection}</option>
                   <option value="collected">{T.collected}</option>
+                  <option value="delivered">{T.delivered}</option>
                   <option value="cancelled">{T.cancelled}</option>
                 </select>
                 <button
@@ -1849,6 +1881,7 @@ export default function AdminOrdersPage() {
                             <option value="shipped">{T.shipped}</option>
                             <option value="ready_for_collection">{T.readyForCollection}</option>
                             <option value="collected">{T.collected}</option>
+                            <option value="delivered">{T.delivered}</option>
                             <option value="cancelled">{T.cancelled}</option>
                           </select>
                           {String(order.paymentMethod || '').toLowerCase() === 'bank' && order.status === 'pending' && (

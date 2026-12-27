@@ -23,6 +23,7 @@ import { getOrderItemLineMoney } from '@/lib/orderItemLineTotals'
 import { getCustomizationSurchargeLabel } from '@/lib/orderCustomizationSurcharge'
 import { resolveOrderItemBuyAgain } from '@/lib/orderItemBuyAgain'
 import CustomizationDisplayLines from '@/components/CustomizationDisplayLines'
+import OrderProductReviewForm from '@/components/OrderProductReviewForm'
 import {
   getOrderItemCustomizationDisplayLines,
   shouldSuppressOrderMerchColorChip,
@@ -106,8 +107,18 @@ export default function OrderDetailPage() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
           <div className="bg-white border border-gray-200 rounded-2xl p-8 text-center">
             <h1 className="text-2xl font-semibold text-gray-900 mb-2">{t('ordersPage.notFound')}</h1>
-            <button onClick={() => router.push('/orders')} className="mt-4 inline-flex items-center px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700">
-              {t('ordersPage.backToOrders')}
+            <p className="text-sm text-gray-600">
+              If you checked out as a guest, look up this order with the order number and checkout email or phone.
+            </p>
+            <button
+              onClick={() =>
+                router.push(
+                  orderId ? `/orders?orderId=${encodeURIComponent(orderId)}` : '/orders'
+                )
+              }
+              className="mt-4 inline-flex items-center px-4 py-2 rounded-lg bg-purple-600 text-white hover:bg-purple-700"
+            >
+              Look up this order
             </button>
           </div>
         </div>
@@ -361,6 +372,8 @@ export default function OrderDetailPage() {
                 })}
               </div>
             </div>
+
+            <OrderProductReviewForm order={order} />
 
             <div className="bg-white rounded-2xl border border-gray-200 p-6">
               <h2 className="text-lg font-semibold text-gray-900 mb-4">{t('ordersPage.shipping')}</h2>

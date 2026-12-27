@@ -271,6 +271,7 @@ export default function LoginPage() {
             <p className="mx-auto max-w-[320px] text-center text-sm sm:text-base text-slate-600 leading-relaxed">
               <span className="block">Sign in to your Selpic account</span>
               <span className="block">for VIP benefits and order history.</span>
+              <span className="mt-2 block text-sm">If you ordered as a guest, sign in with the same email to see those orders.</span>
             </p>
           </div>
 

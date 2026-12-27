@@ -41,6 +41,9 @@ import { useStore } from '@/lib/store'
 import AdminCollapsibleSection from '@/components/admin/AdminCollapsibleSection'
 import type { OrderRecord, OrderStatus } from '@/lib/store'
 import { orderPlatformBadge, summarizeOrderPersonalization } from '@/lib/adminOrderListUtils'
+import { orderCanMarkDelivered } from '@/lib/orders/fulfillmentCompleteEligibility'
+import { isOrderClickAndCollect } from '@/lib/shipping/shippingSnapshot'
+import { logAdminActivity } from '@/lib/logAdminActivity'
 import { formatCurrency } from '@/lib/formatUtils'
 import { useAdminAuth } from '@/lib/adminAuth'
 import { useAdminActivityLog } from '@/lib/adminActivityLog'
@@ -80,6 +83,9 @@ const DASH_STATUS_COLORS: Record<string, string> = {
   approved: 'bg-cyan-100 text-cyan-900',
   processing: 'bg-purple-100 text-purple-800',
   shipped: 'bg-green-100 text-green-800',
+  ready_for_collection: 'bg-sky-100 text-sky-800',
+  collected: 'bg-teal-100 text-teal-800',
+  delivered: 'bg-emerald-100 text-emerald-800',
   cancelled: 'bg-red-100 text-red-800',
 }
 
@@ -272,16 +278,54 @@ export default function AdminDashboard() {
       if (data.order) {
         mergeOrdersFromServer([data.order])
       }
+      if (typeof data.warning === 'string' && data.warning) {
+        alert(data.warning)
+      }
+      return data.order as OrderRecord | undefined
     },
     [mergeOrdersFromServer, performedBy]
   )
 
   const applyDashboardStatusChange = useCallback(
     async (orderId: string, status: OrderStatus) => {
-      // Dispatch / ready-for-collection emails are server-owned.
-      if (status === 'shipped' || status === 'ready_for_collection') {
+      const current = orders.find((o) => o.id === orderId)
+      if (
+        (status === 'ready_for_collection' || status === 'collected') &&
+        current &&
+        !isOrderClickAndCollect(current)
+      ) {
+        alert(`Order ${orderId}: Ready for collection / Collected are only for Click & Collect orders.`)
+        return
+      }
+      if (status === 'delivered' && current && !orderCanMarkDelivered(current)) {
+        alert(
+          `Order ${orderId}: Delivered / Complete is only for delivery orders that are already Shipped. Tracked orders also need a tracking number.`
+        )
+        return
+      }
+      // Dispatch / completion emails are server-owned.
+      if (
+        status === 'shipped' ||
+        status === 'ready_for_collection' ||
+        status === 'collected' ||
+        status === 'delivered'
+      ) {
         try {
-          await persistStatusToLedger(orderId, status)
+          const saved = await persistStatusToLedger(orderId, status)
+          if (
+            (status === 'collected' || status === 'delivered') &&
+            saved?.fulfillmentCompleteNotification?.sent &&
+            !current?.fulfillmentCompleteNotification?.sent
+          ) {
+            void logAdminActivity({
+              action: 'order_fulfillment_complete_notified',
+              target: orderId,
+              field: 'status',
+              oldValue: current?.status,
+              newValue: status,
+              description: `Fulfillment complete email → ${saved.customer?.email || current?.customer?.email || ''} (${status}, ${saved.fulfillmentCompleteNotification.audience || 'unknown'})`,
+            })
+          }
         } catch (e) {
           void syncOrdersFromSupabase()
           alert(e instanceof Error ? e.message : 'Failed to save status')
@@ -296,7 +340,7 @@ export default function AdminDashboard() {
         alert(e instanceof Error ? e.message : 'Failed to save status')
       }
     },
-    [performedBy, persistStatusToLedger, syncOrdersFromSupabase, updateOrderStatus]
+    [orders, performedBy, persistStatusToLedger, syncOrdersFromSupabase, updateOrderStatus]
   )
 
   const dashboardRecentSlice = useMemo(
@@ -575,6 +619,14 @@ export default function AdminDashboard() {
       href: '/admin/community',
       color: 'bg-cyan-500',
       badge: inboundCount('community') > 0 ? inboundCount('community') : undefined,
+      requiredPermission: 'community:read'
+    },
+    {
+      title: 'Product Reviews',
+      description: 'Approve or hide customer product reviews',
+      icon: Star,
+      href: '/admin/reviews',
+      color: 'bg-amber-500',
       requiredPermission: 'community:read'
     },
     {
@@ -990,6 +1042,7 @@ export default function AdminDashboard() {
                               <option value="shipped">Shipped</option>
                               <option value="ready_for_collection">Ready for collection</option>
                               <option value="collected">Collected</option>
+                              <option value="delivered">Delivered</option>
                               <option value="cancelled">Cancelled</option>
                             </select>
                           </td>

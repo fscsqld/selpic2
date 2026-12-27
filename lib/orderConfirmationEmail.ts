@@ -46,6 +46,12 @@ function orderStatusLabel(order: OrderRecord): string {
       return 'Processing'
     case 'shipped':
       return 'Shipped'
+    case 'ready_for_collection':
+      return 'Ready for collection'
+    case 'collected':
+      return 'Collected'
+    case 'delivered':
+      return 'Delivered'
     case 'cancelled':
       return 'Cancelled'
     case 'approved':
