@@ -581,6 +581,8 @@ interface Store {
   createOrder: (order: Omit<OrderRecord, 'id' | 'createdAtIso'>) => string
   /** Merge server-backed orders (e.g. Supabase) with local orders; does not adjust stock. */
   mergeOrdersFromServer: (incoming: OrderRecord[]) => void
+  /** Drop browser-cached orders after customer logout so the next visitor cannot reopen them. */
+  clearLocalOrders: () => void
   updateOrderStatus: (orderId: string, status: OrderStatus, performedBy?: string) => void
   deleteOrder: (orderId: string, performedBy?: string) => void
   /** 다른 탭/창에서 고객이 주문했을 때 localStorage에서 주문 목록을 다시 읽어와 관리자 화면에 반영 */
@@ -962,6 +964,26 @@ export const useStore = create<Store>()(
           queueMicrotask(() => {
             window.dispatchEvent(new CustomEvent('selpic-store-orders-updated', { detail: { source: 'server' } }))
           })
+        }
+      },
+
+      clearLocalOrders: () => {
+        set({ orders: [] })
+        if (typeof window === 'undefined') return
+        try {
+          const raw = localStorage.getItem('selpic-store')
+          if (!raw) return
+          const parsed = JSON.parse(raw) as { state?: { orders?: OrderRecord[] }; orders?: OrderRecord[] }
+          if (parsed && typeof parsed === 'object') {
+            if (parsed.state && typeof parsed.state === 'object') {
+              parsed.state.orders = []
+            } else {
+              parsed.orders = []
+            }
+            localStorage.setItem('selpic-store', JSON.stringify(parsed))
+          }
+        } catch (e) {
+          console.warn('[Store] clearLocalOrders: localStorage sync failed:', e)
         }
       },
 

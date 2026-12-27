@@ -6,6 +6,7 @@ import {
   mergeShopProfileContact,
 } from '@/lib/authCustomerRoster'
 import { isValidAuPhone } from '@/lib/phone'
+import { useStore } from '@/lib/store'
 
 const USER_AUTH_DEBUG =
   process.env.NODE_ENV === 'development' &&
@@ -401,6 +402,7 @@ export const useUserAuth = create<UserAuthState>()(
           keepLoggedIn: false,
           lastActivity: Date.now()
         })
+        useStore.getState().clearLocalOrders()
       },
 
       updateUser: (userId: string, userData: Partial<User>) => {
@@ -492,6 +494,7 @@ export const useUserAuth = create<UserAuthState>()(
             keepLoggedIn: false,
             lastActivity: Date.now()
           })
+          useStore.getState().clearLocalOrders()
           return true
         }
         

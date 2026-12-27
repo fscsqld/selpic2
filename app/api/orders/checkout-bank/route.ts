@@ -7,6 +7,7 @@ import { sanitizeStorefrontBankOrderDraft, type BankOrderDraft } from '@/lib/ord
 import { resolveStorefrontCheckoutIdentity } from '@/lib/orders/requireStorefrontCheckoutSession'
 import { notifyAdminsOfNewOrder } from '@/lib/server/adminInboundNotify'
 import { incrementMarketSPreorderSoldFromOrder } from '@/lib/orders/incrementMarketSPreorderSold'
+import { toCustomerStorefrontOrder } from '@/lib/orders/customerOrderPayload'
 
 /**
  * Storefront bank-transfer checkout: catalog/total validation.
@@ -96,7 +97,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      order,
+      order: toCustomerStorefrontOrder(order),
       adminNotifyOk,
       ...(adminNotifyError ? { adminNotifyError } : {}),
     })

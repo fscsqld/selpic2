@@ -11,6 +11,7 @@ import {
 } from '@/lib/orders/storefrontCheckoutIdentity'
 import { isValidAuPhone, toAuLocalDigits } from '@/lib/phone'
 import type { OrderRecord } from '@/lib/store'
+import { toCustomerStorefrontOrder } from '@/lib/orders/customerOrderPayload'
 
 const LOOKUP_WINDOW_MS = 10 * 60 * 1000
 const LOOKUP_MAX = 10
@@ -76,7 +77,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: LOOKUP_MISS }, { status: 404 })
     }
 
-    return NextResponse.json({ order })
+    return NextResponse.json({ order: toCustomerStorefrontOrder(order) })
   } catch (e) {
     logAndSafeMessage('orders/lookup POST', e)
     return NextResponse.json({ error: SAFE_API_ERROR_MESSAGE }, { status: 500 })

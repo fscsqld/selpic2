@@ -1,6 +1,7 @@
 import { after, NextResponse } from 'next/server'
 import { persistVerifiedStripeSession } from '@/lib/orders/stripePaidOrder'
 import { sendStripeCheckoutEmailsAction } from '@/app/actions/emails'
+import { toCustomerStorefrontOrder } from '@/lib/orders/customerOrderPayload'
 import { SAFE_API_ERROR_MESSAGE, logAndSafeMessage } from '@/lib/api/safeError'
 
 /**
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
       }
     })
 
-    return NextResponse.json({ ok: true, order: result.order })
+    return NextResponse.json({ ok: true, order: toCustomerStorefrontOrder(result.order) })
   } catch (e) {
     logAndSafeMessage('stripe/complete', e)
     return NextResponse.json({ error: SAFE_API_ERROR_MESSAGE }, { status: 500 })

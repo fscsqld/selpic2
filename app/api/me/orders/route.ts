@@ -4,6 +4,7 @@ import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import { normalizeLedgerOrder } from '@/lib/orders/stripePaidOrder'
 import type { OrderRecord } from '@/lib/store'
 import { SAFE_API_ERROR_MESSAGE, logAndSafeMessage } from '@/lib/api/safeError'
+import { toCustomerStorefrontOrders } from '@/lib/orders/customerOrderPayload'
 
 function normEmail(s: string) {
   return (s || '').trim().toLowerCase()
@@ -55,7 +56,7 @@ export async function GET() {
       .map((row) => normalizeLedgerOrder(row.payload as OrderRecord))
       .filter((o) => normEmail(o.customer?.email || '') === sessionEmail)
 
-    return NextResponse.json({ orders })
+    return NextResponse.json({ orders: toCustomerStorefrontOrders(orders) })
   } catch (e) {
     logAndSafeMessage('me/orders GET', e)
     return NextResponse.json({ error: SAFE_API_ERROR_MESSAGE }, { status: 500 })

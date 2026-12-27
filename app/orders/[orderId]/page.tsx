@@ -34,6 +34,7 @@ import {
   formatGstIncludedOnMerchandise,
   merchandiseDiscountFromOrder,
 } from '@/lib/checkout/gstInclusive'
+import { customerMayViewLocalOrder } from '@/lib/orders/customerOrderPayload'
 
 export default function OrderDetailPage() {
   const params = useParams<{ orderId: string }>()
@@ -59,7 +60,16 @@ export default function OrderDetailPage() {
   }, [])
 
   const orderId = Array.isArray(params?.orderId) ? params.orderId[0] : params?.orderId
-  const order = orders.find(o => o.id === orderId)
+  const storedOrder = orders.find(o => o.id === orderId)
+  const order =
+    storedOrder &&
+    customerMayViewLocalOrder({
+      isLoggedIn,
+      sessionEmail: user?.email,
+      orderEmail: storedOrder.customer?.email,
+    })
+      ? storedOrder
+      : undefined
 
   const productById = useMemo(() => {
     const m = new Map<string, (typeof products)[number]>()
