@@ -7,6 +7,7 @@ import { scheduleLogAdminActivity, scheduleLogAdminActivityThrottled } from '@/l
 import { migrateSubcategoryLinkUrls } from '@/lib/subcategoryLinkUrl'
 import { migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
 import { migrateMarketSNamingContentItems } from '@/lib/marketSNamingCopy'
+import { migrateLegacyTermsDispatchContentItems, TERMS_ORDER_PROCESSING_LIST } from '@/lib/orderDispatchTime'
 import {
   createDefaultMarketSUntrackedLetterCmsRow,
   ensureMarketSUntrackedLetterInShippingOptions,
@@ -2091,7 +2092,7 @@ const defaultContent: ContentItem[] = [
     type: 'text',
     section: 'terms',
     title: 'Order Processing List',
-    content: 'All orders are subject to acceptance and availability, We reserve the right to refuse or cancel orders, Order confirmation will be sent via email, Processing time: 1-3 business days',
+    content: TERMS_ORDER_PROCESSING_LIST,
     order: 12,
     isActive: true,
     createdAt: new Date(),
@@ -3917,12 +3918,14 @@ export function mergePersistedSiteConfig(
 
   const merged: any = {
     ...currentState,
-    contentItems: migrateLegacyContactHoursContentItems(
-      migrateMarketSNamingContentItems(
-        dedupeHeaderLogoImageItems(
-          fromRemoteSupabaseSync
-            ? mergeRecordArraysByLastWrite(persistedState?.contentItems, currentState.contentItems)
-            : persistedState?.contentItems || currentState.contentItems
+    contentItems: migrateLegacyTermsDispatchContentItems(
+      migrateLegacyContactHoursContentItems(
+        migrateMarketSNamingContentItems(
+          dedupeHeaderLogoImageItems(
+            fromRemoteSupabaseSync
+              ? mergeRecordArraysByLastWrite(persistedState?.contentItems, currentState.contentItems)
+              : persistedState?.contentItems || currentState.contentItems
+          )
         )
       )
     ),
@@ -4148,7 +4151,7 @@ export function mergeRemoteSiteConfigForStoreApply(
 export function normalizeRehydratedContentStoreState(state: ContentStore | undefined): void {
   if (!state) return
   if (state.contentItems) {
-    state.contentItems = migrateLegacyContactHoursContentItems(
+    state.contentItems = migrateLegacyTermsDispatchContentItems(migrateLegacyContactHoursContentItems(
       migrateMarketSNamingContentItems(
         migrateMarketSRefundPolicyContentItems(
           dedupeHeaderLogoImageItems(
@@ -4160,7 +4163,7 @@ export function normalizeRehydratedContentStoreState(state: ContentStore | undef
           )
         )
       )
-    )
+    ))
   }
   if (state.sidebarMenuItems) {
     state.sidebarMenuItems = state.sidebarMenuItems.map(item => ({

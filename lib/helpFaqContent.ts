@@ -1,3 +1,5 @@
+import { HELP_SHIPPING_TIME_ANSWER } from './orderDispatchTime'
+
 export type HelpFaqCategoryId =
   | 'market-s-masks'
   | 'name-stickers'
@@ -134,10 +136,8 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
     id: 'shipping-time',
     categoryId: 'shipping-delivery-issues',
     q: 'How long does shipping take?',
-    searchText: 'shipping time delivery mansfield qld australia-wide holidays',
-    answer: [
-      'We ship Australia-wide from Mansfield, QLD. Checkout delivery estimates are indicative and can vary with carriers, public holidays, and (for stickers) production time.',
-    ],
+    searchText: 'shipping time delivery dispatch processing business days mansfield qld australia-wide holidays',
+    answer: [HELP_SHIPPING_TIME_ANSWER],
   },
   {
     id: 'tracking-number',

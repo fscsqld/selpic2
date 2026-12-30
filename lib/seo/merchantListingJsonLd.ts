@@ -5,6 +5,12 @@ import {
   isShippingOptionCompatible,
   type ProductShippingLike,
 } from '../shipping/productShippingEligibility'
+import { isMarketSPreorderOpen, type MarketSPreorderFields } from '../marketSPreorder'
+import {
+  ORDER_HANDLING_MAX_BUSINESS_DAYS,
+  ORDER_HANDLING_MIN_BUSINESS_DAYS,
+  businessDaysUntil,
+} from '../orderDispatchTime'
 
 export const MERCHANT_RETURN_POLICY_FRAGMENT = 'return-policy'
 
@@ -15,6 +21,16 @@ export type MerchantShippingOptionLike = {
   deliveryTime?: string
   type?: string
   isActive?: boolean
+}
+
+export type MerchantShippingProduct = ProductShippingLike &
+  Omit<MarketSPreorderFields, 'category' | 'isHotGoods'>
+
+type MerchantDayRange = {
+  '@type': 'QuantitativeValue'
+  minValue: number
+  maxValue: number
+  unitCode: 'DAY'
 }
 
 export type MerchantOfferShippingDetails = {
@@ -30,12 +46,8 @@ export type MerchantOfferShippingDetails = {
   }
   deliveryTime: {
     '@type': 'ShippingDeliveryTime'
-    transitTime: {
-      '@type': 'QuantitativeValue'
-      minValue: number
-      maxValue: number
-      unitCode: 'DAY'
-    }
+    handlingTime?: MerchantDayRange
+    transitTime: MerchantDayRange
   }
 }
 
@@ -90,6 +102,31 @@ export function parseDeliveryTransitDays(
   return FALLBACK_TRANSIT_DAYS[String(optionId || '')] || { minValue: 2, maxValue: 10 }
 }
 
+function dayRange(minValue: number, maxValue: number): MerchantDayRange {
+  return { '@type': 'QuantitativeValue', minValue, maxValue, unitCode: 'DAY' }
+}
+
+/**
+ * Business days from order to dispatch. Open pre-orders add the wait until their ships-from date.
+ * Returns null for an open pre-order with an unreadable date, so we never promise 1–2 days for it.
+ */
+export function resolveHandlingDays(
+  product: MerchantShippingProduct,
+  now: Date = new Date()
+): { minValue: number; maxValue: number } | null {
+  const preorder = product as MarketSPreorderFields
+  let wait = 0
+  if (isMarketSPreorderOpen(preorder, now)) {
+    const days = businessDaysUntil(preorder.preorderShipsFrom, now)
+    if (days === null) return null
+    wait = days
+  }
+  return {
+    minValue: wait + ORDER_HANDLING_MIN_BUSINESS_DAYS,
+    maxValue: wait + ORDER_HANDLING_MAX_BUSINESS_DAYS,
+  }
+}
+
 function roundAud(value: number): number {
   return Math.round(value * 100) / 100
 }
@@ -112,10 +149,12 @@ function optionType(option: MerchantShippingOptionLike): string {
  * Does not advertise $70 free-shipping or Click & Collect as the product shipping rate.
  */
 export function buildOfferShippingDetails(
-  product: ProductShippingLike,
-  shippingOptions?: MerchantShippingOptionLike[] | null
+  product: MerchantShippingProduct,
+  shippingOptions?: MerchantShippingOptionLike[] | null,
+  now: Date = new Date()
 ): MerchantOfferShippingDetails[] {
   const requirement = getCartShippingRequirement([{ product, quantity: 1 }])
+  const handling = resolveHandlingDays(product, now)
   const details: MerchantOfferShippingDetails[] = []
 
   for (const option of normalizeShippingOptions(shippingOptions)) {
@@ -146,12 +185,8 @@ export function buildOfferShippingDetails(
       },
       deliveryTime: {
         '@type': 'ShippingDeliveryTime',
-        transitTime: {
-          '@type': 'QuantitativeValue',
-          minValue: transit.minValue,
-          maxValue: transit.maxValue,
-          unitCode: 'DAY',
-        },
+        ...(handling ? { handlingTime: dayRange(handling.minValue, handling.maxValue) } : {}),
+        transitTime: dayRange(transit.minValue, transit.maxValue),
       },
     })
   }
@@ -160,7 +195,7 @@ export function buildOfferShippingDetails(
 }
 
 export function buildMerchantOfferFields(
-  product: ProductShippingLike,
+  product: MerchantShippingProduct,
   shippingOptions?: MerchantShippingOptionLike[] | null,
   siteUrl = getPublicSiteUrl()
 ) {

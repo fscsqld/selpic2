@@ -8,6 +8,10 @@ import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE, COMPANY_WEBSITE_URL } from '@/lib/companyLegal'
 import { createPolicyContentGetter, TERMS_TITLE_ALIASES } from '@/lib/policyPageContent'
 import { pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
+import {
+  migrateLegacyTermsDispatchContentItems,
+  TERMS_ORDER_PROCESSING_ITEMS,
+} from '@/lib/orderDispatchTime'
 
 export default function TermsClient({
   initialContent = [],
@@ -16,10 +20,8 @@ export default function TermsClient({
 }) {
   const { getActiveContentBySection, _hasHydrated } = useContentStore()
 
-  const termsContent = pickStorefrontSectionContent(
-    _hasHydrated,
-    getActiveContentBySection('terms'),
-    initialContent
+  const termsContent = migrateLegacyTermsDispatchContentItems(
+    pickStorefrontSectionContent(_hasHydrated, getActiveContentBySection('terms'), initialContent)
   )
 
   const getContent = createPolicyContentGetter(termsContent, TERMS_TITLE_ALIASES)
@@ -111,14 +113,11 @@ export default function TermsClient({
               <div>
                 <h3 className="text-lg font-semibold text-gray-800 mb-2">{getContent('Order Processing 제목') || 'Order Processing'}</h3>
                 <ul className="list-disc list-inside text-gray-700 space-y-1">
-                  {getContent('Order Processing 목록')?.split(', ').map((item, index) => (
-                    <li key={index}>{item}</li>
-                  )) || [
-                    <li key={1}>All orders are subject to acceptance and availability</li>,
-                    <li key={2}>We reserve the right to refuse or cancel orders</li>,
-                    <li key={3}>Order confirmation will be sent via email</li>,
-                    <li key={4}>Processing time: 1-3 business days</li>
-                  ]}
+                  {(getContent('Order Processing 목록')?.split(', ') || TERMS_ORDER_PROCESSING_ITEMS).map(
+                    (item, index) => (
+                      <li key={index}>{item}</li>
+                    )
+                  )}
                 </ul>
               </div>
               <div>

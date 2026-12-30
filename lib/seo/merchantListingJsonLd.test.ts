@@ -5,6 +5,7 @@ import {
   buildOrganizationMerchantReturnPolicy,
   merchantReturnPolicyId,
   parseDeliveryTransitDays,
+  resolveHandlingDays,
 } from './merchantListingJsonLd'
 
 const cmsOptions = [
@@ -120,5 +121,59 @@ describe('merchant listing JSON-LD helpers', () => {
     const fallback = buildOfferShippingDetails({ category: 'Stickers', price: 2.99 }, [])
     expect(fallback.length).toBeGreaterThan(0)
     expect(fallback.some((row) => row.shippingRate.value === 0)).toBe(false)
+  })
+
+  it('adds 1–2 handling days to every delivery option and keeps transit days', () => {
+    for (const product of [
+      { category: 'Stickers', price: 2.99 },
+      { category: 'HotGoods', subcategory: 'Family Bundle', isHotGoods: true, price: 29.5 },
+    ]) {
+      const details = buildOfferShippingDetails(product, cmsOptions)
+      expect(details.length).toBeGreaterThan(0)
+      for (const row of details) {
+        expect(row.deliveryTime.handlingTime).toEqual({
+          '@type': 'QuantitativeValue',
+          minValue: 1,
+          maxValue: 2,
+          unitCode: 'DAY',
+        })
+      }
+    }
+    const [first] = buildOfferShippingDetails({ category: 'Stickers', price: 2.99 }, cmsOptions)
+    expect(first.deliveryTime.transitTime).toMatchObject({ minValue: 2, maxValue: 8 })
+  })
+
+  it('adds the wait until ships-from for open pre-orders only', () => {
+    const now = new Date('2026-12-30T02:00:00.000Z')
+    const preorder = {
+      category: 'HotGoods',
+      subcategory: 'Single Item',
+      isHotGoods: true,
+      price: 7.5,
+      salesMode: 'preorder' as const,
+      preorderSupplierConfirmed: true,
+      preorderShipsFrom: '2027-01-11',
+    }
+    const [row] = buildOfferShippingDetails(preorder, cmsOptions, now)
+    expect(row.deliveryTime.handlingTime).toMatchObject({ minValue: 9, maxValue: 10 })
+    expect(resolveHandlingDays({ ...preorder, category: 'Single Item' }, now)).toEqual({
+      minValue: 9,
+      maxValue: 10,
+    })
+    expect(resolveHandlingDays({ ...preorder, preorderShipsFrom: '2026-12-01' }, now)).toEqual({
+      minValue: 1,
+      maxValue: 2,
+    })
+    expect(resolveHandlingDays({ ...preorder, preorderSupplierConfirmed: false }, now)).toEqual({
+      minValue: 1,
+      maxValue: 2,
+    })
+    const [unreadable] = buildOfferShippingDetails(
+      { ...preorder, preorderShipsFrom: 'soon' },
+      cmsOptions,
+      now
+    )
+    expect(unreadable.deliveryTime.handlingTime).toBeUndefined()
+    expect(unreadable.deliveryTime.transitTime).toBeDefined()
   })
 })

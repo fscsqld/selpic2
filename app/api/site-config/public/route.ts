@@ -13,6 +13,7 @@ import {
   migrateLegacyPickupLocations,
   migrateLegacyPickupShippingOptions,
 } from '@/lib/storeBusinessHours'
+import { migrateLegacyTermsDispatchContentItems } from '@/lib/orderDispatchTime'
 
 export const runtime = 'nodejs'
 
@@ -62,7 +63,11 @@ export async function GET() {
     const value = {
       ...normalizedValue,
       ...(Array.isArray(normalizedValue.contentItems)
-        ? { contentItems: migrateLegacyContactHoursContentItems(normalizedValue.contentItems) }
+        ? {
+            contentItems: migrateLegacyTermsDispatchContentItems(
+              migrateLegacyContactHoursContentItems(normalizedValue.contentItems)
+            ),
+          }
         : {}),
       ...(Array.isArray(normalizedValue.pickupLocations)
         ? { pickupLocations: migrateLegacyPickupLocations(normalizedValue.pickupLocations) }

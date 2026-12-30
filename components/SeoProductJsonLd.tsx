@@ -108,7 +108,13 @@ export default function SeoProductJsonLd({
                   shippingWeightGrams: p.shippingWeightGrams,
                   shippingThicknessMm: p.shippingThicknessMm,
                   price: p.price,
-                  name: p.name
+                  name: p.name,
+                  salesMode: p.salesMode,
+                  preorderSupplierConfirmed: p.preorderSupplierConfirmed,
+                  preorderShipsFrom: p.preorderShipsFrom,
+                  preorderClosesAt: p.preorderClosesAt,
+                  preorderMaxQty: p.preorderMaxQty,
+                  preorderSoldCount: p.preorderSoldCount
                 },
                 shippingOptions
               )
