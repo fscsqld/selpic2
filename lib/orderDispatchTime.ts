@@ -19,6 +19,38 @@ export const HELP_SHIPPING_TIME_ANSWER =
   `We ship Australia-wide from Mansfield, QLD. ${ORDER_DISPATCH_LINE}. ${ORDER_PROCESSING_DAYS_LINE}. ` +
   `${ORDER_PREORDER_DISPATCH_LINE}. ${ORDER_TRANSIT_AFTER_DISPATCH_LINE} and can vary with carriers and public holidays.`
 
+const CHECKOUT_TRANSIT_NOTE = 'Delivery times are estimates after dispatch.'
+
+export const CHECKOUT_DISPATCH_NOTE = `Dispatched in ${HANDLING_RANGE} after payment. ${CHECKOUT_TRANSIT_NOTE}`
+export const CHECKOUT_PREORDER_DISPATCH_NOTE = `${ORDER_PREORDER_DISPATCH_LINE}. ${CHECKOUT_TRANSIT_NOTE}`
+export const CHECKOUT_MIXED_PREORDER_DISPATCH_NOTE = `In-stock items are dispatched in ${HANDLING_RANGE} after payment. ${CHECKOUT_PREORDER_DISPATCH_NOTE}`
+
+type CheckoutShippingOptionLike = { id?: string; type?: string } | null | undefined
+
+function isDeliveryOption(option: CheckoutShippingOptionLike): boolean {
+  if (!option) return false
+  return option.type !== 'pickup' && option.id !== 'local-pickup' && option.id !== 'click-collect-mansfield'
+}
+
+/**
+ * Dispatch note under the checkout shipping options, or null when it does not apply.
+ * Expanded list: shown if any delivery option is listed. Collapsed: only for a selected delivery option.
+ */
+export function getCheckoutDispatchNote(input: {
+  selected: CheckoutShippingOptionLike
+  options: CheckoutShippingOptionLike[]
+  expanded: boolean
+  preorderLineCount: number
+  lineCount: number
+}): string | null {
+  const visible = input.expanded ? input.options || [] : [input.selected]
+  if (!visible.some(isDeliveryOption)) return null
+  if (input.preorderLineCount <= 0) return CHECKOUT_DISPATCH_NOTE
+  return input.preorderLineCount < input.lineCount
+    ? CHECKOUT_MIXED_PREORDER_DISPATCH_NOTE
+    : CHECKOUT_PREORDER_DISPATCH_NOTE
+}
+
 /** /terms splits list rows on ", ", so no item here may contain a comma. */
 export const TERMS_DISPATCH_ITEMS = [
   ORDER_DISPATCH_LINE,

@@ -62,6 +62,7 @@ import {
   MARKET_S_PREORDER_CLOSED_CART_NOTE,
   orderHasPreorderItems,
 } from '@/lib/marketSPreorder'
+import { getCheckoutDispatchNote } from '@/lib/orderDispatchTime'
 
 export default function CheckoutPage() {
   const router = useRouter()
@@ -333,6 +334,15 @@ export default function CheckoutPage() {
   const [showShippingOptions, setShowShippingOptions] = useState(false)
   const [marketSHygieneAck, setMarketSHygieneAck] = useState(false)
   const [preorderAck, setPreorderAck] = useState(false)
+  const checkoutDispatchNote = getCheckoutDispatchNote({
+    selected: selectedShipping,
+    options: shippingOptions,
+    expanded: showShippingOptions,
+    preorderLineCount: cart.filter((item) =>
+      isMarketSPreorderOpen(products.find((product) => product.id === item.product.id) || item.product)
+    ).length,
+    lineCount: cart.length,
+  })
   const [promoCodeInput, setPromoCodeInput] = useState('')
   const [appliedPromoCode, setAppliedPromoCode] = useState<{ code: string; discount: number } | null>(null)
   const [promoCodeError, setPromoCodeError] = useState<string | null>(null)
@@ -1522,6 +1532,11 @@ export default function CheckoutPage() {
                   )
                 })}
               </div>
+              {checkoutDispatchNote && (
+                <p className="mt-3 text-xs leading-relaxed text-slate-600">
+                  {checkoutDispatchNote}
+                </p>
+              )}
             </div>
 
 {/* 결제 방법 */}

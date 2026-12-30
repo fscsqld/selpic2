@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CHECKOUT_DISPATCH_NOTE,
+  CHECKOUT_MIXED_PREORDER_DISPATCH_NOTE,
+  CHECKOUT_PREORDER_DISPATCH_NOTE,
   HELP_SHIPPING_TIME_ANSWER,
+  getCheckoutDispatchNote,
   TERMS_DISPATCH_ITEMS,
   TERMS_ORDER_PROCESSING_ITEMS,
   TERMS_ORDER_PROCESSING_LIST,
@@ -32,6 +36,37 @@ describe('businessDaysUntil', () => {
     expect(businessDaysUntil('soon', WED)).toBeNull()
     expect(businessDaysUntil('2027-02-31', WED)).toBeNull()
     expect(businessDaysUntil(undefined, WED)).toBeNull()
+  })
+})
+
+describe('getCheckoutDispatchNote', () => {
+  const letter = { id: 'standard-letter', type: 'delivery' }
+  const pickup = { id: 'local-pickup', type: 'pickup' }
+  const base = { selected: letter, options: [letter, pickup], expanded: false, preorderLineCount: 0, lineCount: 2 }
+
+  it('states 1–2 business days for delivery', () => {
+    expect(getCheckoutDispatchNote(base)).toBe(
+      'Dispatched in 1–2 business days after payment. Delivery times are estimates after dispatch.'
+    )
+    expect(getCheckoutDispatchNote({ ...base, selected: { id: 'custom-courier' } })).toBe(CHECKOUT_DISPATCH_NOTE)
+  })
+
+  it('hides for pickup and missing options', () => {
+    for (const selected of [pickup, { id: 'click-collect-mansfield' }, { id: 'new-store', type: 'pickup' }, null]) {
+      expect(getCheckoutDispatchNote({ ...base, selected })).toBeNull()
+    }
+    expect(getCheckoutDispatchNote({ ...base, expanded: true, options: [pickup] })).toBeNull()
+    expect(getCheckoutDispatchNote({ ...base, expanded: true, options: [] })).toBeNull()
+  })
+
+  it('shows in the expanded list even when pickup is selected', () => {
+    expect(getCheckoutDispatchNote({ ...base, selected: pickup, expanded: true })).toBe(CHECKOUT_DISPATCH_NOTE)
+  })
+
+  it('does not promise 1–2 days for pre-order items', () => {
+    expect(getCheckoutDispatchNote({ ...base, preorderLineCount: 2 })).toBe(CHECKOUT_PREORDER_DISPATCH_NOTE)
+    expect(CHECKOUT_PREORDER_DISPATCH_NOTE).not.toContain('1–2')
+    expect(getCheckoutDispatchNote({ ...base, preorderLineCount: 1 })).toBe(CHECKOUT_MIXED_PREORDER_DISPATCH_NOTE)
   })
 })
 
