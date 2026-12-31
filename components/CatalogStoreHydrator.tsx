@@ -12,6 +12,7 @@ import {
   waitForNetworkWake,
 } from '@/lib/siteConfigNetworkError'
 import {
+  catalogProductsSignature as productsSignature,
   isRemoteCatalogOlderThanLocal,
   readLocalCatalogUpdatedAt,
   writeLocalCatalogUpdatedAt,
@@ -54,17 +55,6 @@ function normalizeCatalogProduct(input: Partial<Product> & { updatedAt?: string 
   })
 }
 
-function productsSignature(list: Product[]): string {
-  const compact = list
-    .map(
-      (p) =>
-        `${p.id}|${p.updatedAt || ''}|${p.price}|${p.inStock ? 1 : 0}|${p.stockQuantity ?? ''}|${
-          p.mixedLabelsSheetBundles ? 1 : 0
-        }|${p.customizationMode || ''}|${p.salesMode || ''}`
-    )
-    .sort()
-  return compact.join('||')
-}
 
 /**
  * Storefront-only product hydration:

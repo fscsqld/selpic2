@@ -89,7 +89,20 @@ export function calculateGrade(totalSalesAmount: number, gradeConfigs?: Array<{ 
       }
     }
   }
-  return 0 // 기본 등급 (Basic)
+
+  // Gap between ranges (or above a capped top grade): keep the highest grade already reached.
+  let fallback: (typeof activeConfigs)[number] | undefined
+  for (const grade of activeConfigs) {
+    if (!(totalSalesAmount >= grade.minAmount)) continue
+    if (
+      !fallback ||
+      grade.minAmount > fallback.minAmount ||
+      (grade.minAmount === fallback.minAmount && grade.code > fallback.code)
+    ) {
+      fallback = grade
+    }
+  }
+  return fallback ? fallback.code : 0 // 기본 등급 (Basic)
 }
 
 /**

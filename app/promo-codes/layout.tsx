@@ -1,12 +1,13 @@
 import type { Metadata } from 'next'
 import { buildPublicMetadata } from '@/lib/seo'
 
+/** Shows reward codes saved in one browser, so crawlers only ever see the empty state. */
 export const metadata: Metadata = buildPublicMetadata({
   path: '/promo-codes',
   title: 'Promo Codes',
   description:
     'View Tetris reward codes saved for checkout. Enter a code at checkout to apply the discount.',
-  keywords: ['selpic promo code', 'discount code', 'community reward'],
+  robots: { index: false, follow: true },
 })
 
 export default function PromoCodesLayout({ children }: { children: React.ReactNode }) {

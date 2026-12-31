@@ -12,13 +12,20 @@ import {
 } from '@/lib/shipping/marketSLetterOption'
 import { migrateAusPostShippingOptionPrices } from '@/lib/shipping/ausPostRetailRates'
 import { migrateLegacyPickupShippingOptions } from '@/lib/storeBusinessHours'
-import type { ShippingOptionForPricing, FreeShippingSettingsLike } from '@/lib/shipping/computeChargedShippingPrice'
+import {
+  resolveFreeShippingThreshold,
+  type ShippingOptionForPricing,
+  type FreeShippingSettingsLike,
+} from '@/lib/shipping/computeChargedShippingPrice'
+import type { VipGradeBenefitLike } from '@/lib/checkout/vipCheckoutDiscount'
 import type { ShippingServiceType } from '@/lib/shipping/shippingSnapshot'
 
 export type CmsShippingConfig = {
   shippingOptions: ShippingOptionForPricing[]
   freeShippingSettings: FreeShippingSettingsLike
   vipFreeShippingByGrade: Record<number, boolean>
+  /** Full CMS rows so shipping applies the same VIP rules as checkout. Absent on static fallback. */
+  vipGradeBenefits?: VipGradeBenefitLike[]
 }
 
 const DEFAULT_FREE_SHIPPING: FreeShippingSettingsLike = {
@@ -105,7 +112,7 @@ export async function readCmsShippingConfig(): Promise<CmsShippingConfig> {
             fsRaw && typeof fsRaw === 'object' && !Array.isArray(fsRaw)
               ? {
                   enabled: Boolean((fsRaw as any).enabled),
-                  threshold: Number((fsRaw as any).threshold) || DEFAULT_FREE_SHIPPING.threshold,
+                  threshold: resolveFreeShippingThreshold((fsRaw as any).threshold, DEFAULT_FREE_SHIPPING.threshold),
                   marketSUntrackedLetterFreeWhenThresholdMet:
                     (fsRaw as any).marketSUntrackedLetterFreeWhenThresholdMet !== false,
                 }
@@ -132,6 +139,7 @@ export async function readCmsShippingConfig(): Promise<CmsShippingConfig> {
               ),
               freeShippingSettings,
               vipFreeShippingByGrade,
+              vipGradeBenefits: benefits.filter((b) => b && typeof b === 'object') as VipGradeBenefitLike[],
             }
           }
         }
@@ -156,6 +164,7 @@ export async function findActiveShippingOption(optionId: string): Promise<{
   option: ShippingOptionForPricing
   freeShippingSettings: FreeShippingSettingsLike
   vipFreeShippingByGrade: Record<number, boolean>
+  vipGradeBenefits?: VipGradeBenefitLike[]
   shippingOptions: ShippingOptionForPricing[]
 } | null> {
   const id = String(optionId || '').trim()
@@ -170,6 +179,7 @@ export async function findActiveShippingOption(optionId: string): Promise<{
       ),
       freeShippingSettings: cfg.freeShippingSettings,
       vipFreeShippingByGrade: cfg.vipFreeShippingByGrade,
+      vipGradeBenefits: cfg.vipGradeBenefits,
       shippingOptions: cfg.shippingOptions,
     }
   }
@@ -179,6 +189,7 @@ export async function findActiveShippingOption(optionId: string): Promise<{
     option,
     freeShippingSettings: cfg.freeShippingSettings,
     vipFreeShippingByGrade: cfg.vipFreeShippingByGrade,
+    vipGradeBenefits: cfg.vipGradeBenefits,
     shippingOptions: cfg.shippingOptions,
   }
 }

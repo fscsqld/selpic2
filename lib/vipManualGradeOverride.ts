@@ -61,6 +61,41 @@ export function parseVipManualGradeOverridesValue(raw: unknown): VipManualGradeO
   }
 }
 
+type LocalVipOverrideFields = {
+  email?: string
+  currentGrade?: number
+  manualGradeOverride?: boolean
+  gradeOverrideReason?: string
+  gradeUpdatedAt?: string
+}
+
+/** Local profile patch that matches the server overrides (what checkout uses), or null if in sync. */
+export function reconcileLocalVipOverride(
+  user: LocalVipOverrideFields,
+  overrides: VipManualGradeOverride[]
+): Omit<LocalVipOverrideFields, 'email'> | null {
+  const email = normalizeVipOverrideEmail(user.email || '')
+  if (!email) return null
+  const override = overrides.find((row) => normalizeVipOverrideEmail(row.email) === email)
+  if (!override) {
+    return user.manualGradeOverride ? { manualGradeOverride: false, gradeOverrideReason: undefined } : null
+  }
+  const reason = override.reason?.trim() || undefined
+  if (
+    user.manualGradeOverride &&
+    user.currentGrade === override.gradeCode &&
+    (user.gradeOverrideReason?.trim() || undefined) === reason
+  ) {
+    return null
+  }
+  return {
+    currentGrade: override.gradeCode,
+    manualGradeOverride: true,
+    gradeOverrideReason: reason,
+    gradeUpdatedAt: override.updatedAt || user.gradeUpdatedAt,
+  }
+}
+
 /** Prefer manual override grade when present; otherwise keep sales-computed grade. */
 export function resolveEffectiveVipGradeCode(
   salesGradeCode: number,

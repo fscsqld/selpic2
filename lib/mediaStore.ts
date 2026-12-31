@@ -9,6 +9,13 @@ import {
   hasClientMediaStore,
   recordDeletedMediaTombstone,
 } from '@/lib/mediaDeleteTombstone'
+import {
+  detectMediaStoreRestore,
+  markMediaDeleted,
+  markMediaDirty,
+  readMediaSyncState,
+  videoThumbnailSeekTime,
+} from '@/lib/mediaMerge'
 
 // 표준 태그 상수 정의
 export const STANDARD_MEDIA_TAGS = {
@@ -68,7 +75,7 @@ export function getStandardTagFromUsage(usage: MediaUsage): StandardMediaTag {
 }
 
 // 동영상 첫 프레임 썸네일 생성
-export async function generateVideoThumbnail(videoFile: File): Promise<string | null> {
+export async function generateVideoThumbnail(videoFile: File, atSeconds?: number): Promise<string | null> {
   return new Promise((resolve) => {
     const video = document.createElement('video')
     const canvas = document.createElement('canvas')
@@ -85,8 +92,8 @@ export async function generateVideoThumbnail(videoFile: File): Promise<string | 
     video.playsInline = true
     
     video.onloadedmetadata = () => {
-      // 첫 프레임 (0.1초)으로 설정
-      video.currentTime = 0.1
+      // Selected frame, or the first frame (0.1s) by default
+      video.currentTime = videoThumbnailSeekTime(atSeconds, video.duration)
     }
     
     video.onseeked = () => {
@@ -178,7 +185,7 @@ interface MediaStore {
   // WebP 변환 함수
   convertToWebP: (file: File, onProgress?: (progress: number) => void) => Promise<File | null>
   // Base64 데이터를 포함한 파일 추가
-  addMediaFileWithData: (file: File, category: string, productId?: string, productName?: string, customFileName?: string, onWebPProgress?: (progress: number) => void, usage?: MediaUsage) => Promise<MediaFile>
+  addMediaFileWithData: (file: File, category: string, productId?: string, productName?: string, customFileName?: string, onWebPProgress?: (progress: number) => void, usage?: MediaUsage, thumbnailTime?: number) => Promise<MediaFile>
   // Orphaned Files 감지 (상품에 연결되지 않은 파일)
   getOrphanedFiles: (productIds: string[]) => MediaFile[]
   // 순서 업데이트 (드래그 앤 드롭용)
@@ -196,6 +203,7 @@ export const useMediaStore = create<MediaStore>()(
 
       addMediaFile: (file) => {
         const isUpdate = get().mediaFiles.some(f => f.id === file.id)
+        markMediaDirty([file.id])
         
         console.log(`💾 [SAVE] Adding file to store: ${file.name} (${file.id})`)
         
@@ -328,6 +336,7 @@ scheduleLogAdminActivity({
 
       updateMediaFile: (id, updates) => {
         const file = get().mediaFiles.find(f => f.id === id)
+        if (file) markMediaDirty([id])
         
         set((state) => ({
           mediaFiles: state.mediaFiles.map(file =>
@@ -375,6 +384,7 @@ scheduleLogAdminActivity({
         ]
         if (typeof window !== 'undefined') {
           recordDeletedMediaTombstone(removed, ids)
+          markMediaDeleted(ids)
         }
         set((state) => ({
           mediaFiles: state.mediaFiles.filter((file) => !idSet.has(file.id)),
@@ -459,6 +469,7 @@ scheduleLogAdminActivity({
 
       // 단일 파일의 순서 업데이트
       updateFileOrder: (fileId, newOrder, category, productId) => {
+        const before = get().mediaFiles
         set((state) => ({
           mediaFiles: state.mediaFiles.map(file => {
             if (file.id === fileId) {
@@ -474,11 +485,16 @@ scheduleLogAdminActivity({
             return file
           })
         }))
+        markMediaDirty(get().mediaFiles.filter((f, i) => f !== before[i]).map((f) => f.id))
         scheduleMediaSyncToServer()
       },
 
       // 여러 파일의 순서 일괄 업데이트 (드래그 앤 드롭용)
       reorderFiles: (fileIds, category, productId) => {
+        const nextOrder = new Map(fileIds.map((id, index) => [id, index]))
+        markMediaDirty(
+          get().mediaFiles.filter((f) => nextOrder.has(f.id) && f.order !== nextOrder.get(f.id)).map((f) => f.id)
+        )
         set((state) => {
           const updatedFiles = [...state.mediaFiles]
           
@@ -521,7 +537,7 @@ scheduleLogAdminActivity({
           }
           const memIds = new Set(inMemory.map((f) => f.id))
           // Never resurrect rows this tab just deleted (session tombstones).
-          const suppressedIds = getSuppressedMediaIds()
+          const suppressedIds = new Set([...getSuppressedMediaIds(), ...readMediaSyncState().deleted])
           const fromOtherTab = fromLs.filter(
             (f) => f?.id && !memIds.has(f.id) && !suppressedIds.has(String(f.id))
           )
@@ -587,7 +603,7 @@ scheduleLogAdminActivity({
         }
       },
 
-      addMediaFileWithData: async (file, category, productId, productName, customFileName?: string, onWebPProgress?: (progress: number) => void, usage?: MediaUsage) => {
+      addMediaFileWithData: async (file, category, productId, productName, customFileName?: string, onWebPProgress?: (progress: number) => void, usage?: MediaUsage, thumbnailTime?: number) => {
         console.log('📤 [MediaStore] addMediaFileWithData called:', {
           fileName: file.name,
           fileSize: `${(file.size / (1024 * 1024)).toFixed(2)}MB`,
@@ -638,7 +654,7 @@ scheduleLogAdminActivity({
               const folder = category || 'general'
               let thumbBlobUrl: string | undefined
               try {
-                thumbBlobUrl = (await generateVideoThumbnail(file)) || undefined
+                thumbBlobUrl = (await generateVideoThumbnail(file, thumbnailTime)) || undefined
               } catch {
                 /* non-fatal */
               }
@@ -789,6 +805,7 @@ scheduleLogAdminActivity({
       partialize: (state) => {
         // Public HTTPS URLs + metadata (omit heavy dataUrl)
         const partialized = {
+          syncStamp: readMediaSyncState().stamp,
           mediaFiles: state.mediaFiles.map(file => {
             const serialized = {
               ...file,
@@ -854,6 +871,12 @@ scheduleLogAdminActivity({
           }
         }
         
+        if (Array.isArray(state.mediaFiles)) {
+          const stamped = state as typeof state & { syncStamp?: string }
+          detectMediaStoreRestore(stamped.syncStamp, state.mediaFiles.filter((f) => f?.id).map((f) => String(f.id)))
+          delete stamped.syncStamp
+        }
+
         // mediaFiles가 배열인 경우에만 처리
         if (state.mediaFiles && Array.isArray(state.mediaFiles) && state.mediaFiles.length > 0) {
           console.log(`🔄 [Rehydration] Processing ${state.mediaFiles.length} files from localStorage`)

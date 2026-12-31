@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { MediaSyncRecord } from '@/lib/mediaSync'
 import { readMediaSnapshot, writeMediaSnapshot } from '@/lib/server/mediaStore'
+import { isMediaVersionConflict } from '@/lib/mediaMerge'
 
 const MAX_MEDIA_FILES = 10000
 
@@ -90,13 +91,18 @@ export async function GET(req: Request) {
   if (!validateSecret(req)) {
     return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 })
   }
-  const snapshot = await readMediaSnapshot()
+  let snapshot: Awaited<ReturnType<typeof readMediaSnapshot>>
+  try {
+    snapshot = await readMediaSnapshot({ strict: true })
+  } catch {
+    return NextResponse.json({ success: false, message: 'Media library unavailable' }, { status: 503 })
+  }
   return NextResponse.json({
     success: true,
     count: snapshot.mediaFiles.length,
     updatedAt: snapshot.updatedAt || null,
     mediaFiles: snapshot.mediaFiles,
-  })
+  }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(req: Request) {
@@ -128,6 +134,21 @@ export async function POST(req: Request) {
   for (const item of list) {
     const safe = toSafeRecord(item)
     if (safe) mediaFiles.push(safe)
+  }
+  const baseUpdatedAt = (body as { baseUpdatedAt?: unknown }).baseUpdatedAt
+  if (typeof baseUpdatedAt === 'string') {
+    let current: Awaited<ReturnType<typeof readMediaSnapshot>>
+    try {
+      current = await readMediaSnapshot({ strict: true })
+    } catch {
+      return NextResponse.json({ success: false, message: 'Media library unavailable' }, { status: 503 })
+    }
+    if (isMediaVersionConflict(baseUpdatedAt, current.updatedAt)) {
+      return NextResponse.json(
+        { success: false, message: 'Media library changed elsewhere', updatedAt: current.updatedAt || null },
+        { status: 409 }
+      )
+    }
   }
   const updatedAt = new Date().toISOString()
   await writeMediaSnapshot({ updatedAt, mediaFiles })

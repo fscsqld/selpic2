@@ -5,6 +5,9 @@ import { useStore } from '@/lib/store'
 import { Plus, Edit, Trash2, Eye, Search, X, CheckCircle, AlertCircle } from 'lucide-react'
 import AdminProductHeader from '@/components/AdminProductHeader'
 import ProductImageUpload from '@/components/ProductImageUpload'
+import AdminStockStatus from '@/components/admin/AdminStockStatus'
+import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
+import { adminEffectiveInStock } from '@/lib/adminProductForm'
 
 interface StampFormData {
   id: string
@@ -15,6 +18,7 @@ interface StampFormData {
   category: string
   description: string
   inStock: boolean
+  stockQuantity?: number
   size?: string
   material?: string
   color?: string
@@ -153,12 +157,19 @@ export default function StampsPage() {
   // 폼 제출 처리
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+
+    const imagePersistErr = catalogImagePersistError(formData.image)
+    if (imagePersistErr) {
+      showNotification('error', imagePersistErr)
+      return
+    }
     
     try {
       if (editingProduct) {
         // 상품 수정
         const updatedProduct = {
           ...formData,
+          inStock: adminEffectiveInStock(formData),
           customizationOptions: (editingProduct as any).customizationOptions || [],
           updatedAt: new Date().toISOString()
         }
@@ -245,7 +256,7 @@ export default function StampsPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* 알림 */}
         {notification.show && (
-          <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg max-w-sm ${
+          <div className={`fixed top-4 right-4 z-[100] p-4 rounded-lg shadow-lg max-w-sm ${
             notification.type === 'success' 
               ? 'bg-green-500 text-white' 
               : notification.type === 'error'
@@ -290,13 +301,13 @@ export default function StampsPage() {
           <div className="bg-white rounded-lg shadow-sm p-6">
             <div className="text-sm font-medium text-gray-500">In Stock</div>
             <div className="text-2xl font-bold text-green-600">
-              {stampsProducts.filter(p => p.inStock).length}
+              {stampsProducts.filter(p => adminEffectiveInStock(p)).length}
             </div>
           </div>
           <div className="bg-white rounded-lg shadow-sm p-6">
             <div className="text-sm font-medium text-gray-500">Out of Stock</div>
             <div className="text-2xl font-bold text-red-600">
-              {stampsProducts.filter(p => !p.inStock).length}
+              {stampsProducts.filter(p => !adminEffectiveInStock(p)).length}
             </div>
           </div>
           <div className="bg-white rounded-lg shadow-sm p-6">
@@ -347,11 +358,11 @@ export default function StampsPage() {
                           </span>
                         )}
                         <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded ${
-                          product.inStock 
+                          adminEffectiveInStock(product)
                             ? 'bg-green-100 text-green-800' 
                             : 'bg-red-100 text-red-800'
                         }`}>
-                          {product.inStock ? 'In Stock' : 'Out of Stock'}
+                          {adminEffectiveInStock(product) ? 'In Stock' : 'Out of Stock'}
                         </span>
                       </div>
                     </div>
@@ -534,6 +545,7 @@ export default function StampsPage() {
                   </div>
 
                   {/* Stock status */}
+                  <AdminStockStatus product={formData} editHint="Change the quantity in All Products.">
                   <div className="flex items-center">
                     <input
                       type="checkbox"
@@ -546,6 +558,7 @@ export default function StampsPage() {
                       In Stock
                     </label>
                   </div>
+                  </AdminStockStatus>
 
                   {/* Image upload */}
                   <div className="md:col-span-2">

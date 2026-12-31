@@ -105,20 +105,8 @@ export default function SubcategoryStickersClient({
   const subcategoryProductsFiltered = products.filter(product => {
     if (product.category !== 'Stickers') return false
     if (!product.subcategory) return false
-    
-    // 방법 1: subcategoryInfo가 있으면 title로 비교
-    if (subcategoryInfo?.title) {
-      if (normalizeString(subcategoryInfo.title) === normalizeString(product.subcategory)) {
-        return true
-      }
-    }
-
-    // URL slug vs catalog subcategory (Stationery Essentials → /stickers/stationery)
-    if (productMatchesStickersSubcategorySlug(product.subcategory, requestedSlug)) {
-      return true
-    }
-
-    return false
+    // Current CMS title, URL slug and aliases (Stationery Essentials → /stickers/stationery)
+    return productMatchesStickersSubcategorySlug(product.subcategory, requestedSlug, subcategoryInfo?.title)
   })
 
   const subcategoryProducts = useMemo(

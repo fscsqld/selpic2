@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware'
 import { useDocumentTemplateStore, DocumentType } from './documentTemplateStore'
 import { COMPANY_LEGAL, getCompanyBrandName } from './companyLegal'
 import { scheduleCatalogSyncToServer } from './catalogSyncScheduler'
+import { fallbackImageAfterEdit } from './productPrimaryImage'
 import { scheduleLogAdminActivity } from '@/lib/loadLogAdminActivity'
 import { getOrderItemLineMoney } from '@/lib/orderItemLineTotals'
 import { getCustomizationSurchargeLabel } from '@/lib/orderCustomizationSurcharge'
@@ -2381,6 +2382,8 @@ scheduleLogAdminActivity({
         if ('fallbackImage' in product && typeof (product as any).fallbackImage === 'string') {
           sanitized.fallbackImage = (product as any).fallbackImage
         }
+        const fallbackAfterEdit = fallbackImageAfterEdit(existing, sanitized)
+        if (fallbackAfterEdit === '' && sanitized.fallbackImage) sanitized.fallbackImage = ''
         set({
           products: products.map(p => p.id === product.id ? sanitized : p)
         })

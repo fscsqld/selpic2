@@ -8,8 +8,10 @@ import { useStore, Product } from '@/lib/store'
 import { useUserAuth } from '@/lib/userAuth'
 import { useTranslation } from '@/lib/useTranslation'
 import { useContentStore } from '@/lib/contentStore'
+import { findCustomDesignCategory } from '@/lib/homepageCategoryCard'
 import { Type, Palette, Package, ShoppingCart, ArrowRight, ChevronDown, ChevronUp, X, AlertCircle, Minus, Plus, BookOpen } from 'lucide-react'
 import Header from '@/components/Header'
+import LimitedEditionNote from '@/components/LimitedEditionNote'
 import { getStickerFonts, getEffectiveFont, containsKorean, type FontConfig } from '@/lib/fontList'
 import { resolveStickerSheetLayout, sheetContentDimensionsMm } from '@/lib/stickerSheetLayout'
 import { isMixedLabelsProduct } from '@/lib/mixedLabelsProduct'
@@ -133,7 +135,7 @@ function StickerCustomizeContent() {
 
   useEffect(() => {
     const categories = getActiveCategoryItems()
-    const customDesign = categories.find((c: { title?: string }) => c.title === 'Custom Design')
+    const customDesign = findCustomDesignCategory(categories)
     const bg = customDesign?.backgroundImage?.trim()
     if (!bg || bg.startsWith('indexeddb://')) {
       setBackgroundImageUrl(DEFAULT_BG_IMAGE)
@@ -1059,6 +1061,7 @@ function StickerCustomizeContent() {
               : 'Design your own unique sticker. You can freely choose text and font.'
             }
           </p>
+          <LimitedEditionNote product={displayProduct} className="mt-4 max-w-2xl mx-auto" />
         </div>
 
         {/* Product selection */}

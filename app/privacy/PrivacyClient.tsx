@@ -4,7 +4,7 @@ import { motion } from 'framer-motion'
 import Header from '@/components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
-import { createPolicyContentGetter, PRIVACY_TITLE_ALIASES } from '@/lib/policyPageContent'
+import { createPolicySectionGetter } from '@/lib/policyPageContent'
 import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 
 export default function PrivacyClient({
@@ -21,7 +21,7 @@ export default function PrivacyClient({
     initialContent
   )
 
-  const getContent = createPolicyContentGetter(privacyContent, PRIVACY_TITLE_ALIASES)
+  const getContent = createPolicySectionGetter(privacyContent, 'privacy')
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
@@ -230,22 +230,20 @@ export default function PrivacyClient({
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-gray-900 mb-3">{getContent('Access and Correction 제목') || '8. Access and Correction (APPs 12 & 13)'}</h2>
             {getContent('Your Rights 설명') ? (
-              <>
-                <p className="text-gray-700 leading-relaxed">
-                  {getContent('Your Rights 설명')}
-                </p>
-                {getContent('Your Rights 목록') && (
-                  <ul className="list-disc list-inside text-gray-700 space-y-1 mt-3">
-                    {getContent('Your Rights 목록').split(/,\s*(?=[A-Z])/).map((item, index) => (
-                      <li key={index}>{item.trim()}</li>
-                    ))}
-                  </ul>
-                )}
-              </>
+              <p className="text-gray-700 leading-relaxed">
+                {getContent('Your Rights 설명')}
+              </p>
             ) : (
               <p className="text-gray-700 leading-relaxed">
                 You have the right to request access to the personal information we hold about you and request corrections to any inaccurate or incomplete information. To access or correct, please contact us using the details below. We will respond within a reasonable time and may charge a reasonable fee for complex retrieval.
               </p>
+            )}
+            {getContent('Your Rights 목록') && (
+              <ul className="list-disc list-inside text-gray-700 space-y-1 mt-3">
+                {getContent('Your Rights 목록').split(/,\s*(?=[A-Z])/).map((item, index) => (
+                  <li key={index}>{item.trim()}</li>
+                ))}
+              </ul>
             )}
           </div>
 

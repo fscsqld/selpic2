@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   chargedShippingContextForCart,
   computeChargedShippingPrice,
+  describeVipFreeShippingForCart,
   resolveExpressSurchargeBaselineListPrice,
 } from './computeChargedShippingPrice'
 import {
@@ -48,7 +49,7 @@ describe('computeChargedShippingPrice', () => {
     expect(computeChargedShippingPrice(option, 69.99, freeOn, false)).toBe(4.2)
   })
 
-  it('returns 0 for VIP free shipping and alwaysFree options', () => {
+  it('returns 0 for VIP free shipping without a baseline and for alwaysFree options', () => {
     expect(
       computeChargedShippingPrice(resolveMarketSUntrackedLetterPricingOption(null, true), 10, freeOff, true)
     ).toBe(0)
@@ -62,9 +63,9 @@ describe('computeChargedShippingPrice', () => {
     ).toBe(0)
     expect(
       computeChargedShippingPrice(
-        { id: 'express-post', name: 'Express Post', price: 15.2 },
-        80,
-        freeOn,
+        { id: 'promo-delivery', name: 'Promo Delivery', price: 20, alwaysFree: true },
+        10,
+        freeOff,
         true,
         parcelCartContext
       )
@@ -187,5 +188,81 @@ describe('computeChargedShippingPrice', () => {
         ],
       })
     ).toBe(11.7)
+  })
+})
+
+describe('VIP free shipping', () => {
+  const freeOn = { enabled: true, threshold: 70 }
+  const standard = { id: 'standard-letter', name: 'Standard Letter', price: 3.7, isActive: true }
+  const tracked = { id: 'tracked-letter', name: 'Tracked Letter', price: 5.6, isActive: true }
+  const parcel = { id: 'parcel-post', name: 'Parcel Post (Goods)', price: 11.7, isActive: true }
+  const express = { id: 'express-post', name: 'Express Post', price: 15.2, isActive: true }
+  const pickup = { id: 'local-pickup', name: 'Click & Collect', price: 0, isActive: true, type: 'pickup' as const }
+  const options = [standard, tracked, parcel, express, pickup]
+  const letterCart = chargedShippingContextForCart(false, options)
+  const parcelCart = chargedShippingContextForCart(true, options)
+  const vip = (option: typeof standard | typeof pickup, subtotal: number, context = letterCart) =>
+    computeChargedShippingPrice(option, subtotal, freeOn, true, context)
+
+  it('covers up to Tracked Letter on letter carts and charges the difference above it', () => {
+    expect(vip(standard, 10)).toBe(0)
+    expect(computeChargedShippingPrice(resolveMarketSUntrackedLetterPricingOption(null, true), 10, freeOn, true, letterCart)).toBe(0)
+    expect(vip(tracked, 10)).toBe(0)
+    expect(vip(parcel, 69.99)).toBe(6.1)
+    expect(vip(express, 10)).toBe(9.6)
+    expect(vip(pickup, 10)).toBe(0)
+  })
+
+  it('covers up to Parcel Post on parcel carts', () => {
+    expect(vip(parcel, 10, parcelCart)).toBe(0)
+    expect(vip(express, 10, parcelCart)).toBe(3.5)
+    expect(vip(pickup, 10, parcelCart)).toBe(0)
+  })
+
+  it('uses the lower of the VIP and threshold prices', () => {
+    expect(vip(parcel, 70)).toBe(0)
+    expect(vip(express, 70)).toBe(9.6)
+    expect(vip(express, 100, parcelCart)).toBe(3.5)
+    for (const context of [letterCart, parcelCart]) {
+      for (const option of options) {
+        for (const subtotal of [0, 69.99, 70, 500]) {
+          expect(vip(option, subtotal, context)).toBeLessThanOrEqual(
+            computeChargedShippingPrice(option, subtotal, freeOn, false, context)
+          )
+        }
+      }
+    }
+  })
+
+  it('still applies when threshold free shipping is off', () => {
+    const freeOff = { enabled: false, threshold: 70 }
+    expect(computeChargedShippingPrice(tracked, 200, freeOff, true, letterCart)).toBe(0)
+    expect(computeChargedShippingPrice(parcel, 200, freeOff, true, letterCart)).toBe(6.1)
+  })
+
+  it('follows CMS price edits and applies to custom options', () => {
+    const edited = chargedShippingContextForCart(false, [{ ...tracked, price: 6.05 }, parcel])
+    expect(vip({ id: 'custom-courier', name: 'Courier', price: 20, isActive: true }, 10, edited)).toBe(13.95)
+  })
+
+  it('falls back to Parcel Post, then to full cover when no regular option exists', () => {
+    const noTracked = chargedShippingContextForCart(false, [{ ...tracked, isActive: false }, parcel, express])
+    expect(vip(parcel, 10, noTracked)).toBe(0)
+    expect(vip(express, 10, noTracked)).toBe(3.5)
+    const expressOnly = chargedShippingContextForCart(true, [express])
+    expect(vip(express, 10, expressOnly)).toBe(0)
+    expect(vip(express, 100, expressOnly)).toBe(0)
+  })
+
+  it('names the covered service for the cart', () => {
+    expect(describeVipFreeShippingForCart({ requiresParcel: false, options })).toContain('Tracked Letter')
+    expect(describeVipFreeShippingForCart({ requiresParcel: true, options })).toContain('Parcel Post (Goods)')
+    expect(
+      describeVipFreeShippingForCart({ requiresParcel: false, options: [{ ...tracked, isActive: false }, parcel] })
+    ).toContain('Parcel Post (Goods)')
+    expect(describeVipFreeShippingForCart({ requiresParcel: true, options: [] })).toContain('regular delivery')
+    const cart = { requiresParcel: false, options, freeShipping: freeOn }
+    expect(describeVipFreeShippingForCart({ ...cart, subtotal: 69.99 })).toContain('Tracked Letter')
+    expect(describeVipFreeShippingForCart({ ...cart, subtotal: 70 })).toContain('Regular delivery is free')
   })
 })

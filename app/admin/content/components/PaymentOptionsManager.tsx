@@ -3,6 +3,15 @@
 import { useState } from 'react'
 import { Plus, Edit, Trash2, CreditCard, X, Eye, EyeOff, DollarSign, Percent, Building2, Wallet } from 'lucide-react'
 import { useContentStore, PaymentOption, BankAccount } from '@/lib/contentStore'
+import { getPaymentFee } from '@/lib/checkout/paymentFee'
+import {
+  addableCheckoutPaymentTypes,
+  CHECKOUT_PAYMENT_TYPES,
+  fixedFeeForSave,
+  isCheckoutPaymentType,
+  preselectedCheckoutPaymentId,
+  STRIPE_ALWAYS_ON_NOTE,
+} from '@/lib/checkout/checkoutAdminGuards'
 
 export default function PaymentOptionsManager() {
   const {
@@ -50,6 +59,8 @@ export default function PaymentOptionsManager() {
 
   const activeOptions = paymentOptions.filter(opt => opt.isActive)
   const inactiveOptions = paymentOptions.filter(opt => !opt.isActive)
+  const preselectedId = preselectedCheckoutPaymentId(paymentOptions)
+  const addableTypes = addableCheckoutPaymentTypes(paymentOptions)
 
   const getPaymentIcon = (type: string) => {
     switch (type) {
@@ -75,12 +86,20 @@ export default function PaymentOptionsManager() {
         </div>
         <button
           onClick={() => openModal()}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2"
+          disabled={addableTypes.length === 0}
+          title={addableTypes.length === 0 ? 'Every supported payment type already exists' : undefined}
+          className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Plus className="w-4 h-4" />
           Add Payment Option
         </button>
       </div>
+
+      <p className="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-4 py-3">
+        Checkout offers only Credit/Debit Card (Stripe) and Bank Transfer, one option each.
+        It preselects the first available one by display order.
+        {!preselectedId && ' There is no active Stripe option here, so checkout preselects its built-in Stripe option with no fee.'}
+      </p>
 
       {/* Statistics */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -111,7 +130,7 @@ export default function PaymentOptionsManager() {
             <span className="text-sm">With Fees</span>
           </div>
           <div className="text-2xl font-bold text-blue-600">
-            {paymentOptions.filter(opt => opt.fee > 0).length}
+            {paymentOptions.filter(opt => getPaymentFee(opt, 100) > 0).length}
           </div>
         </div>
       </div>
@@ -132,6 +151,9 @@ export default function PaymentOptionsManager() {
         ) : (
           paymentOptions.map((option) => {
             const Icon = getPaymentIcon(option.type)
+            const isStripe = option.type === 'stripe'
+            const isSupported = isCheckoutPaymentType(option.type)
+            const canToggle = !(isStripe && option.isActive) && (isSupported || option.isActive)
             return (
               <div
                 key={option.id}
@@ -158,9 +180,14 @@ export default function PaymentOptionsManager() {
                         }`} />
                       </div>
                       <h3 className="text-xl font-semibold text-gray-900">{option.name}</h3>
-                      {option.isDefault && (
+                      {option.id === preselectedId && (
                         <span className="px-2 py-1 bg-blue-100 text-blue-800 text-xs font-medium rounded">
-                          Default
+                          Preselected at checkout
+                        </span>
+                      )}
+                      {!isSupported && (
+                        <span className="px-2 py-1 bg-amber-100 text-amber-800 text-xs font-medium rounded">
+                          Not supported at checkout
                         </span>
                       )}
                       <span
@@ -175,6 +202,12 @@ export default function PaymentOptionsManager() {
                     </div>
 
                     <p className="text-gray-700 mb-3">{option.description}</p>
+                    {isStripe && <p className="text-xs text-gray-600 mb-3">{STRIPE_ALWAYS_ON_NOTE}</p>}
+                    {!isSupported && (
+                      <p className="text-xs text-amber-800 mb-3">
+                        Customers never see this payment type at checkout, even when it is active.
+                      </p>
+                    )}
 
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                       <div>
@@ -195,12 +228,12 @@ export default function PaymentOptionsManager() {
                           <span className="ml-2 font-medium">${option.minOrderAmount}</span>
                         </div>
                       )}
-                      <div>
-                        <span className="text-gray-500">Auth Required:</span>
-                        <span className="ml-2 font-medium">
-                          {option.requiresAuth ? 'Yes' : 'No'}
-                        </span>
-                      </div>
+                      {option.maxOrderAmount ? (
+                        <div>
+                          <span className="text-gray-500">Max. Order:</span>
+                          <span className="ml-2 font-medium">${option.maxOrderAmount}</span>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
 
@@ -214,16 +247,21 @@ export default function PaymentOptionsManager() {
                     </button>
                     <button
                       onClick={() => togglePaymentOptionActive(option.id)}
-                      className={`p-2 rounded-lg transition-colors ${
+                      disabled={!canToggle}
+                      className={`p-2 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                         option.isActive
                           ? 'text-gray-600 hover:bg-gray-100'
                           : 'text-green-600 hover:bg-green-50'
                       }`}
-                      title={option.isActive ? 'Deactivate' : 'Activate'}
+                      title={
+                        canToggle
+                          ? option.isActive ? 'Deactivate' : 'Activate'
+                          : isStripe ? STRIPE_ALWAYS_ON_NOTE : 'This payment type is not supported at checkout'
+                      }
                     >
                       {option.isActive ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
-                    {!option.isDefault && (
+                    {!option.isDefault && !isStripe && (
                       <button
                         onClick={() => handleDelete(option.id)}
                         className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
@@ -244,6 +282,7 @@ export default function PaymentOptionsManager() {
       {isModalOpen && (
         <PaymentOptionModal
           option={editingOption}
+          addableTypes={addableTypes}
           onSave={handleSave}
           onClose={closeModal}
         />
@@ -254,16 +293,25 @@ export default function PaymentOptionsManager() {
 
 function PaymentOptionModal({
   option,
+  addableTypes,
   onSave,
   onClose
 }: {
   option: PaymentOption | null
+  addableTypes: ReturnType<typeof addableCheckoutPaymentTypes>
   onSave: (data: any) => void
   onClose: () => void
 }) {
+  const typeChoices: Array<{ type: string; label: string }> = option
+    ? [{
+        type: option.type,
+        label: CHECKOUT_PAYMENT_TYPES.find(({ type }) => type === option.type)?.label
+          || `${option.type} (not supported at checkout)`,
+      }]
+    : addableTypes
   const [formData, setFormData] = useState({
     name: option?.name || '',
-    type: option?.type || 'card',
+    type: (option?.type || addableTypes[0]?.type || 'bank') as PaymentOption['type'],
     description: option?.description || '',
     fee: option?.fee || 0,
     feeType: option?.feeType || 'fixed',
@@ -298,6 +346,8 @@ function PaymentOptionModal({
 
     onSave({
       ...formData,
+      fee: fixedFeeForSave(formData),
+      isActive: formData.type === 'stripe' ? true : formData.isActive,
       minOrderAmount: formData.minOrderAmount || undefined,
       maxOrderAmount: formData.maxOrderAmount || undefined,
       feePercentage: formData.feeType === 'percentage' ? formData.feePercentage : undefined,
@@ -423,14 +473,19 @@ function PaymentOptionModal({
               <select
                 value={formData.type}
                 onChange={(e) => setFormData(prev => ({ ...prev, type: e.target.value as any }))}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                disabled={Boolean(option)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
                 required
               >
-                <option value="card">Credit/Debit Card</option>
-                <option value="paypal">PayPal</option>
-                <option value="bank">Bank Transfer</option>
-                <option value="cash">Cash on Delivery</option>
+                {typeChoices.map(({ type, label }) => (
+                  <option key={type} value={type}>{label}</option>
+                ))}
               </select>
+              <p className="text-xs text-gray-500 mt-1">
+                {isCheckoutPaymentType(formData.type)
+                  ? 'Checkout supports Credit/Debit Card (Stripe) and Bank Transfer. The type of an existing option cannot be changed.'
+                  : 'This payment type is not supported at checkout, so customers never see it.'}
+              </p>
             </div>
 
             <div>
@@ -626,33 +681,22 @@ function PaymentOptionModal({
           <div className="space-y-4">
             <h3 className="text-lg font-semibold text-gray-900">Settings</h3>
             <div className="space-y-3">
+              <p className="text-xs text-gray-600">
+                Checkout preselects the first available payment option by display order.
+                {formData.type === 'stripe' && ' Stripe orders are marked paid once Stripe confirms the payment.'}
+                {formData.type === 'bank' && ' Bank transfer orders stay pending until an admin confirms the deposit.'}
+              </p>
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={formData.requiresAuth}
-                  onChange={(e) => setFormData(prev => ({ ...prev, requiresAuth: e.target.checked }))}
-                  className="rounded"
-                />
-                <span className="text-sm">Requires Authentication</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={formData.isDefault}
-                  onChange={(e) => setFormData(prev => ({ ...prev, isDefault: e.target.checked }))}
-                  className="rounded"
-                />
-                <span className="text-sm">Set as default payment option</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={formData.isActive}
+                  checked={formData.type === 'stripe' ? true : formData.isActive}
+                  disabled={formData.type === 'stripe' || (!isCheckoutPaymentType(formData.type) && !option?.isActive)}
                   onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
                   className="rounded"
                 />
                 <span className="text-sm">Active</span>
               </label>
+              {formData.type === 'stripe' && <p className="text-xs text-gray-600">{STRIPE_ALWAYS_ON_NOTE}</p>}
             </div>
           </div>
 

@@ -5,7 +5,7 @@ import { persist } from 'zustand/middleware'
 import { COMPANY_BANK } from './companyLegal'
 import { scheduleLogAdminActivity, scheduleLogAdminActivityThrottled } from '@/lib/loadLogAdminActivity'
 import { migrateSubcategoryLinkUrls } from '@/lib/subcategoryLinkUrl'
-import { migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
+import { mergeDuplicatePolicyContentItems, migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
 import { migrateMarketSNamingContentItems } from '@/lib/marketSNamingCopy'
 import { migrateLegacyTermsDispatchContentItems, TERMS_ORDER_PROCESSING_LIST } from '@/lib/orderDispatchTime'
 import {
@@ -31,6 +31,16 @@ import {
   isPromoLineEligible,
   promoIsCurrentlyActive,
 } from '@/lib/checkout/promoCheckoutDiscount'
+import { isWithinDateWindow, resolveWindowEnd, resolveWindowStart } from '@/lib/checkout/brisbaneDateWindow'
+import { applyVipEventOverrides } from '@/lib/checkout/vipCheckoutDiscount'
+import {
+  clearOtherDefaultShippingOptions,
+  findConflictingVipBenefit,
+  findDuplicatePromoCode,
+  isAlwaysOnShippingOption,
+} from '@/lib/checkout/checkoutAdminGuards'
+
+import { sortCmsItemsByOrder, sortHeroSlidesByOrder } from '@/lib/cmsAdminGuards'
 
 export type { MarketSAuthorisedBrand }
 
@@ -3908,13 +3918,6 @@ export function mergePersistedSiteConfig(
   }
 
   const hasPersistedPromoCodes = persistedState?.promoCodes && Array.isArray(persistedState.promoCodes)
-  console.log('🔄 Merging Promo Codes:', {
-    hasPersisted: hasPersistedPromoCodes,
-    persistedCount: persistedState?.promoCodes?.length || 0,
-    persistedCodes: persistedState?.promoCodes?.map((c: any) => c.code) || [],
-    defaultCount: currentState.promoCodes?.length || 0,
-    defaultCodes: currentState.promoCodes?.map((c: any) => c.code) || []
-  })
 
   const merged: any = {
     ...currentState,
@@ -4154,12 +4157,14 @@ export function normalizeRehydratedContentStoreState(state: ContentStore | undef
     state.contentItems = migrateLegacyTermsDispatchContentItems(migrateLegacyContactHoursContentItems(
       migrateMarketSNamingContentItems(
         migrateMarketSRefundPolicyContentItems(
-          dedupeHeaderLogoImageItems(
-            state.contentItems.map(item => ({
-              ...item,
-              createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : item.createdAt,
-              updatedAt: typeof item.updatedAt === 'string' ? new Date(item.updatedAt) : item.updatedAt
-            }))
+          mergeDuplicatePolicyContentItems(
+            dedupeHeaderLogoImageItems(
+              state.contentItems.map(item => ({
+                ...item,
+                createdAt: typeof item.createdAt === 'string' ? new Date(item.createdAt) : item.createdAt,
+                updatedAt: typeof item.updatedAt === 'string' ? new Date(item.updatedAt) : item.updatedAt
+              }))
+            )
           )
         )
       )
@@ -4209,16 +4214,6 @@ export function normalizeRehydratedContentStoreState(state: ContentStore | undef
     )
   }
   if (state.promoCodes) {
-    console.log('📅 Converting Promo Codes dates:', {
-      count: state.promoCodes.length,
-      codes: state.promoCodes.map((c: any) => ({
-        code: c.code,
-        startDate: c.startDate,
-        endDate: c.endDate,
-        startDateType: typeof c.startDate,
-        endDateType: typeof c.endDate
-      }))
-    })
     state.promoCodes = state.promoCodes.map((code: any) => ({
       ...code,
       startDate: typeof code.startDate === 'string' ? new Date(code.startDate) : code.startDate,
@@ -4226,14 +4221,6 @@ export function normalizeRehydratedContentStoreState(state: ContentStore | undef
       createdAt: typeof code.createdAt === 'string' ? new Date(code.createdAt) : code.createdAt,
       updatedAt: typeof code.updatedAt === 'string' ? new Date(code.updatedAt) : code.updatedAt
     }))
-    console.log('✅ Promo Codes dates converted:', {
-      count: state.promoCodes.length,
-      codes: state.promoCodes.map((c: any) => ({
-        code: c.code,
-        startDate: c.startDate instanceof Date ? c.startDate.toISOString() : c.startDate,
-        endDate: c.endDate instanceof Date ? c.endDate.toISOString() : c.endDate
-      }))
-    })
   }
   if (state.paymentOptions) {
     state.paymentOptions = mergeStripePaymentOptionIfMissing(
@@ -4565,7 +4552,7 @@ scheduleLogAdminActivity({
 
       reorderSidebarMenuItem: (fromIndex: number, toIndex: number) => {
         set((state: ContentStore) => {
-          const updatedItems = [...state.sidebarMenuItems]
+          const updatedItems = sortCmsItemsByOrder(state.sidebarMenuItems)
           const [movedItem] = updatedItems.splice(fromIndex, 1)
           updatedItems.splice(toIndex, 0, movedItem)
           
@@ -4708,7 +4695,7 @@ scheduleLogAdminActivity({
 
       reorderHeroSlide: (fromIndex: number, toIndex: number) => {
         set((state: ContentStore) => {
-          const updatedSlides = [...state.heroSlides]
+          const updatedSlides = sortHeroSlidesByOrder(state.heroSlides)
           const [movedSlide] = updatedSlides.splice(fromIndex, 1)
           updatedSlides.splice(toIndex, 0, movedSlide)
           
@@ -5168,7 +5155,7 @@ scheduleLogAdminActivity({
           id: Date.now().toString() + '_' + Math.random().toString(36).substr(2, 9),
           speed: slide.speed || 5,
           direction: slide.direction || 'left',
-          opacity: slide.opacity || 0.3,
+          opacity: slide.opacity ?? 0.3,
           createdAt: new Date(),
           updatedAt: new Date()
         }
@@ -5487,19 +5474,30 @@ scheduleLogAdminActivity({
           createdAt: new Date(),
           updatedAt: new Date()
         }
-        set((state: ContentStore) => ({
-          shippingOptions: [...state.shippingOptions, newOption]
-        }))
+        set((state: ContentStore) => {
+          const next = [...state.shippingOptions, newOption]
+          return {
+            shippingOptions: newOption.isDefault ? clearOtherDefaultShippingOptions(next, newOption.id) : next
+          }
+        })
       },
 
       updateShippingOption: (id: string, updates: Partial<ShippingOption>) => {
-        set((state: ContentStore) => ({
-          shippingOptions: state.shippingOptions.map((opt: ShippingOption) =>
+        const safeUpdates = isAlwaysOnShippingOption(id) && updates.isActive === false
+          ? { ...updates, isActive: true }
+          : updates
+        set((state: ContentStore) => {
+          const next = state.shippingOptions.map((opt: ShippingOption) =>
             opt.id === id
-              ? { ...opt, ...updates, updatedAt: new Date() }
+              ? { ...opt, ...safeUpdates, updatedAt: new Date() }
               : opt
           )
-        }))
+          return {
+            shippingOptions: safeUpdates.isDefault && next.some((opt: ShippingOption) => opt.id === id)
+              ? clearOtherDefaultShippingOptions(next, id)
+              : next
+          }
+        })
       },
 
       deleteShippingOption: (id: string) => {
@@ -5515,7 +5513,9 @@ scheduleLogAdminActivity({
       toggleShippingOptionActive: (id: string) => {
         set((state: ContentStore) => ({
           shippingOptions: state.shippingOptions.map((opt: ShippingOption) =>
-            opt.id === id ? { ...opt, isActive: !opt.isActive, updatedAt: new Date() } : opt
+            opt.id === id && !(opt.isActive && isAlwaysOnShippingOption(id))
+              ? { ...opt, isActive: !opt.isActive, updatedAt: new Date() }
+              : opt
           )
         }))
       },
@@ -5613,7 +5613,7 @@ scheduleLogAdminActivity({
 
       deletePaymentOption: (id: string) => {
         set((state: ContentStore) => ({
-          paymentOptions: state.paymentOptions.filter((opt: PaymentOption) => opt.id !== id)
+          paymentOptions: state.paymentOptions.filter((opt: PaymentOption) => opt.id !== id || opt.type === 'stripe')
         }))
 
         if (typeof window !== 'undefined') {
@@ -5628,7 +5628,9 @@ scheduleLogAdminActivity({
       togglePaymentOptionActive: (id: string) => {
         set((state: ContentStore) => ({
           paymentOptions: state.paymentOptions.map((opt: PaymentOption) =>
-            opt.id === id ? { ...opt, isActive: !opt.isActive, updatedAt: new Date() } : opt
+            opt.id === id && !(opt.isActive && opt.type === 'stripe')
+              ? { ...opt, isActive: !opt.isActive, updatedAt: new Date() }
+              : opt
           )
         }))
 
@@ -5667,6 +5669,7 @@ scheduleLogAdminActivity({
       addPromoCode: (code: Omit<PromoCode, 'id' | 'createdAt' | 'updatedAt' | 'usageCount'>) => {
         // 코드 정규화: 공백 제거 및 대문자 변환
         const normalizedCode = code.code ? code.code.trim().toUpperCase() : code.code
+        if (findDuplicatePromoCode(get().promoCodes, normalizedCode)) return
         const newCode: PromoCode = {
           ...code,
           code: normalizedCode,
@@ -5675,13 +5678,6 @@ scheduleLogAdminActivity({
           createdAt: new Date(),
           updatedAt: new Date()
         }
-        console.log('➕ Adding Promo Code:', {
-          code: normalizedCode,
-          id: newCode.id,
-          description: newCode.description,
-          discountType: newCode.discountType,
-          discountValue: newCode.discountValue
-        })
         set((state: ContentStore) => {
           const updated = [...state.promoCodes, newCode]
           console.log('✅ Promo Code added. Total count:', updated.length)
@@ -5714,11 +5710,8 @@ scheduleLogAdminActivity({
         const normalizedUpdates = updates.code 
           ? { ...updates, code: updates.code.trim().toUpperCase() }
           : updates
-        console.log('✏️ Updating Promo Code:', {
-          id,
-          updates: normalizedUpdates
-        })
         const before = get().promoCodes.find((c: PromoCode) => c.id === id)
+        if (updates.code && findDuplicatePromoCode(get().promoCodes, updates.code, id)) return
         set((state: ContentStore) => {
           const updated = state.promoCodes.map((code: PromoCode) =>
             code.id === id
@@ -5788,8 +5781,8 @@ scheduleLogAdminActivity({
         return state.promoCodes
           .filter((code: PromoCode) => {
             if (!code.isActive) return false
-            if (code.startDate && new Date(code.startDate) > now) return false
-            if (code.endDate && new Date(code.endDate) < now) return false
+            if (code.startDate && resolveWindowStart(code.startDate) > now) return false
+            if (code.endDate && resolveWindowEnd(code.endDate) < now) return false
             if (code.usageLimit && code.usageCount >= code.usageLimit) return false
             return true
           })
@@ -5819,11 +5812,11 @@ scheduleLogAdminActivity({
           return { valid: false, error: 'Promo code is not active' }
         }
 
-        if (promoCode.startDate && new Date(promoCode.startDate) > now) {
+        if (promoCode.startDate && resolveWindowStart(promoCode.startDate) > now) {
           return { valid: false, error: 'Promo code has not started yet' }
         }
 
-        if (promoCode.endDate && new Date(promoCode.endDate) < now) {
+        if (promoCode.endDate && resolveWindowEnd(promoCode.endDate) < now) {
           return { valid: false, error: 'Promo code has expired' }
         }
 
@@ -5960,6 +5953,7 @@ scheduleLogAdminActivity({
 
       // VIP 등급 혜택 관리 함수들
       addVIPGradeBenefit: (benefit: Omit<VIPGradeBenefit, 'id' | 'createdAt' | 'updatedAt'>) => {
+        if (findConflictingVipBenefit(get().vipGradeBenefits, benefit)) return
         const newBenefit: VIPGradeBenefit = {
           ...benefit,
           id: `vip-${Date.now()}`,
@@ -5979,6 +5973,8 @@ scheduleLogAdminActivity({
       },
 
       updateVIPGradeBenefit: (id: string, updates: Partial<VIPGradeBenefit>) => {
+        const current = get().vipGradeBenefits.find((benefit: VIPGradeBenefit) => benefit.id === id)
+        if (current && findConflictingVipBenefit(get().vipGradeBenefits, { ...current, ...updates }, id)) return
         set((state: ContentStore) => ({
           vipGradeBenefits: state.vipGradeBenefits.map((benefit: VIPGradeBenefit) =>
             benefit.id === id
@@ -6009,6 +6005,8 @@ scheduleLogAdminActivity({
       },
 
       toggleVIPGradeBenefitActive: (id: string) => {
+        const current = get().vipGradeBenefits.find((benefit: VIPGradeBenefit) => benefit.id === id)
+        if (current && findConflictingVipBenefit(get().vipGradeBenefits, { ...current, isActive: !current.isActive }, id)) return
         set((state: ContentStore) => ({
           vipGradeBenefits: state.vipGradeBenefits.map((benefit: VIPGradeBenefit) =>
             benefit.id === id ? { ...benefit, isActive: !benefit.isActive, updatedAt: new Date() } : benefit
@@ -6151,13 +6149,11 @@ scheduleLogAdminActivity({
         }
 
         // 이벤트 기간 확인
-        const isEventActive = benefit.eventStartDate && benefit.eventEndDate &&
-          currentDate >= new Date(benefit.eventStartDate) &&
-          currentDate <= new Date(benefit.eventEndDate)
+        const isEventActive = isWithinDateWindow(benefit.eventStartDate, benefit.eventEndDate, currentDate)
 
         let discount = 0
-        let freeShipping = benefit.freeShipping
-        let maxDiscount = benefit.maxDiscountAmount
+        // Shared with the server helper so both sides apply the same event rules.
+        const { freeShipping, maxDiscount } = applyVipEventOverrides(benefit, isEventActive)
 
         // 카테고리별 할인 계산
         const normalizeCategory = (raw?: string) => {
@@ -6238,12 +6234,6 @@ scheduleLogAdminActivity({
             // 이벤트 기간: 기본 할인 + 이벤트 할인
             const totalDiscountPercentage = benefit.baseDiscountPercentage + benefit.eventDiscountPercentage
             discount = (subtotal * totalDiscountPercentage) / 100
-            if (benefit.eventMaxDiscountAmount) {
-              maxDiscount = benefit.eventMaxDiscountAmount
-            }
-            if (benefit.eventFreeShipping !== undefined) {
-              freeShipping = benefit.eventFreeShipping
-            }
           } else {
             // 평상시: 기본 할인만
             discount = (subtotal * benefit.baseDiscountPercentage) / 100

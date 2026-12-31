@@ -3,6 +3,8 @@
  * without importing the Zustand store (safe for server).
  */
 
+import { isWithinDateWindow } from '@/lib/checkout/brisbaneDateWindow'
+
 export type VipGradeBenefitLike = {
   gradeCode: number
   gradeName?: string
@@ -13,8 +15,8 @@ export type VipGradeBenefitLike = {
   maxDiscountAmount?: number
   freeShipping?: boolean
   allowPromoCodeStacking?: boolean
-  eventStartDate?: string
-  eventEndDate?: string
+  eventStartDate?: string | Date
+  eventEndDate?: string | Date
   eventDiscountPercentage?: number
   eventMaxDiscountAmount?: number
   eventFreeShipping?: boolean
@@ -60,6 +62,41 @@ function normalizeCategoryDiscounts(categoryDiscounts?: Record<string, number>):
   return normalized
 }
 
+/** Market S rate used when an active benefit does not specify one. */
+export function defaultVipMarketSDiscount(gradeCode: number): number {
+  if (gradeCode === 3) return 5
+  if (gradeCode === 4) return 10
+  return 0
+}
+
+export function resolveVipMarketSDiscount(
+  benefit: Pick<VipGradeBenefitLike, 'gradeCode' | 'categoryDiscounts'> | null | undefined
+): number {
+  if (!benefit) return 0
+  const rate = normalizeCategoryDiscounts(benefit.categoryDiscounts)['HotGoods']
+  if (rate === undefined) return defaultVipMarketSDiscount(benefit.gradeCode)
+  return typeof rate === 'number' ? rate : 0
+}
+
+/** Event cap and free shipping replace the base values while the event runs. */
+export function applyVipEventOverrides(
+  benefit: Pick<VipGradeBenefitLike, 'maxDiscountAmount' | 'freeShipping' | 'eventMaxDiscountAmount' | 'eventFreeShipping'>,
+  isEventActive: boolean
+): { maxDiscount: number | undefined; freeShipping: boolean } {
+  let maxDiscount = benefit.maxDiscountAmount
+  let freeShipping = Boolean(benefit.freeShipping)
+  if (isEventActive) {
+    if (benefit.eventMaxDiscountAmount) maxDiscount = benefit.eventMaxDiscountAmount
+    if (typeof benefit.eventFreeShipping === 'boolean') freeShipping = benefit.eventFreeShipping
+  }
+  return { maxDiscount, freeShipping }
+}
+
+/** Sample subtotal for showing a grade's benefits, high enough to meet its order minimum. */
+export function vipDisplaySubtotal(benefit: { minPurchaseAmount?: number } | null | undefined): number {
+  return Math.max(100, Number(benefit?.minPurchaseAmount) || 0)
+}
+
 export function computeVipCheckoutBenefit(
   benefits: VipGradeBenefitLike[],
   gradeCode: number,
@@ -74,14 +111,10 @@ export function computeVipCheckoutBenefit(
     return null
   }
 
-  const isEventActive =
-    Boolean(benefit.eventStartDate && benefit.eventEndDate) &&
-    currentDate >= new Date(benefit.eventStartDate as string) &&
-    currentDate <= new Date(benefit.eventEndDate as string)
+  const isEventActive = isWithinDateWindow(benefit.eventStartDate, benefit.eventEndDate, currentDate)
 
   let discount = 0
-  let freeShipping = Boolean(benefit.freeShipping)
-  let maxDiscount = benefit.maxDiscountAmount
+  const { freeShipping, maxDiscount } = applyVipEventOverrides(benefit, isEventActive)
 
   const normalizedCategoryDiscounts = normalizeCategoryDiscounts(benefit.categoryDiscounts)
   if (benefit.gradeCode === 3 && normalizedCategoryDiscounts['HotGoods'] === undefined) {
@@ -122,8 +155,6 @@ export function computeVipCheckoutBenefit(
   } else if (isEventActive && benefit.eventDiscountPercentage !== undefined) {
     const totalDiscountPercentage = benefit.baseDiscountPercentage + benefit.eventDiscountPercentage
     discount = (subtotal * totalDiscountPercentage) / 100
-    if (benefit.eventMaxDiscountAmount) maxDiscount = benefit.eventMaxDiscountAmount
-    if (benefit.eventFreeShipping !== undefined) freeShipping = benefit.eventFreeShipping
   } else {
     discount = (subtotal * benefit.baseDiscountPercentage) / 100
   }

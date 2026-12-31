@@ -37,9 +37,8 @@ export default function MarketSAuthorisedBrandsTrust({ brands, className = '' }:
       </div>
       <ul className="flex flex-wrap gap-3">
         {active.map((brand) => {
-          const logoSrc = brand.logoUrl
-            ? resolveStorefrontImageSrc(brand.logoUrl) || brand.logoUrl
-            : ''
+          // Unusable (e.g. local-only indexeddb://) logos fall back to the initials badge.
+          const logoSrc = brand.logoUrl ? resolveStorefrontImageSrc(brand.logoUrl) : ''
           const inner = (
             <>
               {logoSrc ? (

@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import type { SidebarMenuItem } from '@/lib/contentStore'
+import { isEmojiSidebarIcon, resolveSidebarMenuHref } from '@/lib/sidebarMenuLink'
 
 type Props = {
   menuItems: SidebarMenuItem[]
@@ -53,18 +54,13 @@ export default function HeaderNavDrawer({ menuItems, brandHref, brandSlot, onClo
   const handleNavigation = (path: string) => {
     try {
       onClose()
-      let normalizedPath = path.trim()
-      if (!normalizedPath) return
-      if (!normalizedPath.startsWith('/')) {
-        normalizedPath = `/${normalizedPath}`
+      const target = resolveSidebarMenuHref(path)
+      if (!target) return
+      if (target.external) {
+        window.location.href = target.href
+        return
       }
-      if (normalizedPath.includes('#app/')) {
-        normalizedPath = normalizedPath.replace('#app/', '/')
-      }
-      if (normalizedPath.includes('/page.tsx')) {
-        normalizedPath = normalizedPath.replace('/page.tsx', '')
-      }
-      router.push(normalizedPath)
+      router.push(target.href)
     } catch {
       try {
         window.location.href = path
@@ -76,6 +72,13 @@ export default function HeaderNavDrawer({ menuItems, brandHref, brandSlot, onClo
 
   const getIconComponent = (iconName: string) => {
     const IconComponent = ICON_MAP[iconName]
+    if (!IconComponent && isEmojiSidebarIcon(iconName)) {
+      return (
+        <span className="w-6 text-center text-xl leading-6 shrink-0" aria-hidden>
+          {iconName.trim()}
+        </span>
+      )
+    }
     return IconComponent ? <IconComponent size={24} /> : <Home size={24} />
   }
 
@@ -169,6 +172,11 @@ export default function HeaderNavDrawer({ menuItems, brandHref, brandSlot, onClo
                   >
                     {getIconComponent(menuItem.icon)}
                     <span>{menuItem.title}</span>
+                    {menuItem.isComingSoon && (
+                      <span className="shrink-0 px-2 py-1 text-xs font-bold bg-yellow-100 text-yellow-800 rounded-full border border-yellow-200">
+                        Coming Soon
+                      </span>
+                    )}
                   </button>
                 )
               })}

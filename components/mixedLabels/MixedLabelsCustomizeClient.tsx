@@ -17,6 +17,7 @@ import Header from '@/components/Header'
 import { useStore, type Product } from '@/lib/store'
 import { useUserAuth } from '@/lib/userAuth'
 import { useContentStore } from '@/lib/contentStore'
+import { findCustomDesignCategory } from '@/lib/homepageCategoryCard'
 import MixedLabelsBundleSelector from '@/components/mixedLabels/MixedLabelsBundleSelector'
 import MixedLabelsNamePreview from '@/components/mixedLabels/MixedLabelsNamePreview'
 import {
@@ -79,7 +80,7 @@ export default function MixedLabelsCustomizeClient() {
 
   useEffect(() => {
     const categories = getActiveCategoryItems()
-    const customDesign = categories.find((c: { title?: string }) => c.title === 'Custom Design')
+    const customDesign = findCustomDesignCategory(categories)
     const bg = customDesign?.backgroundImage?.trim()
     if (!bg || bg.startsWith('indexeddb://')) {
       setBackgroundImageUrl(DEFAULT_BG_IMAGE)

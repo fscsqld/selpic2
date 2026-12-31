@@ -89,7 +89,6 @@ export default function GamePromoCodeSync() {
         }).catch(() => {})
 
         localStorage.removeItem('selpic-game-promo-pending')
-        console.log('✅ Game promo code added to contentStore:', pending.code)
       } catch (error) {
         console.error('Error syncing game promo code to contentStore:', error)
       }

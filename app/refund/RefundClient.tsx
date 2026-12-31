@@ -3,7 +3,7 @@
 import Header from '@/components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
-import { createPolicyContentGetter, REFUND_TITLE_ALIASES } from '@/lib/policyPageContent'
+import { createPolicySectionGetter } from '@/lib/policyPageContent'
 import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 import {
   MARKET_S_HYGIENE_REFUND_BODY,
@@ -30,7 +30,7 @@ export default function RefundClient({
 		initialContent
 	)
 	
-	const getContent = createPolicyContentGetter(refundContent, REFUND_TITLE_ALIASES)
+	const getContent = createPolicySectionGetter(refundContent, 'refund')
 
 	/** CMS lists may use ` | ` between items so commas inside sentences are allowed */
 	function splitPolicyList(raw: string): string[] {

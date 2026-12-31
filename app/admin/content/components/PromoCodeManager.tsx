@@ -4,6 +4,17 @@ import { useState, useEffect } from 'react'
 import { Plus, Edit, Trash2, Tag, X, Eye, EyeOff, Calendar, Percent, DollarSign, Users, ShoppingCart, Clock, Gamepad2, RefreshCw } from 'lucide-react'
 import { useContentStore, PromoCode } from '@/lib/contentStore'
 import { useStore } from '@/lib/store'
+import { findDuplicatePromoCode } from '@/lib/checkout/checkoutAdminGuards'
+import { effectivePromoUsageCount } from '@/lib/checkout/promoCheckoutDiscount'
+import {
+  brisbaneTodayInputValue,
+  formatWindowDate,
+  fromDateInputValue,
+  resolveWindowEnd,
+  resolveWindowStart,
+  toDateInputValue,
+  toDateTimeLocalInputValue,
+} from '@/lib/checkout/brisbaneDateWindow'
 
 export default function PromoCodeManager() {
   const {
@@ -71,6 +82,29 @@ export default function PromoCodeManager() {
     void loadTetrisServerLog()
   }, [])
 
+  const [ledgerUsage, setLedgerUsage] = useState<Record<string, number> | null>(null)
+  const [ledgerUsageFailed, setLedgerUsageFailed] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch('/api/admin/promo-usage', { cache: 'no-store', credentials: 'include' })
+        const data = await res.json().catch(() => ({}))
+        if (cancelled) return
+        if (res.ok && data?.counts && typeof data.counts === 'object') setLedgerUsage(data.counts)
+        else setLedgerUsageFailed(true)
+      } catch {
+        if (!cancelled) setLedgerUsageFailed(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const usageCountFor = (code: PromoCode) => effectivePromoUsageCount(code, ledgerUsage)
+
   const openModal = (code?: PromoCode) => {
     if (code) {
       setEditingCode(code)
@@ -90,6 +124,11 @@ export default function PromoCodeManager() {
     const normalizedData = {
       ...formData,
       code: formData.code.trim().toUpperCase()
+    }
+
+    if (findDuplicatePromoCode(promoCodes, normalizedData.code, editingCode?.id)) {
+      alert('This promo code already exists, possibly as an inactive or expired code. Edit or delete that code, or choose a different one.')
+      return
     }
     
     if (editingCode) {
@@ -170,8 +209,11 @@ export default function PromoCodeManager() {
             <span className="text-sm">Total Uses</span>
           </div>
           <div className="text-2xl font-bold text-blue-600">
-            {promoCodes.reduce((sum, code) => sum + code.usageCount, 0)}
+            {promoCodes.reduce((sum, code) => sum + usageCountFor(code), 0)}
           </div>
+          {ledgerUsageFailed && (
+            <p className="text-xs text-amber-700 mt-1">Order usage could not be loaded.</p>
+          )}
         </div>
         <div className="bg-white rounded-lg border p-4">
           <div className="flex items-center gap-2 text-gray-600 mb-1">
@@ -258,9 +300,10 @@ export default function PromoCodeManager() {
         ) : (
           promoCodes.map((code) => {
             const now = new Date()
-            const isExpired = code.endDate && new Date(code.endDate) < now
-            const isNotStarted = code.startDate && new Date(code.startDate) > now
-            const isUsageLimitReached = code.usageLimit && code.usageCount >= code.usageLimit
+            const isExpired = code.endDate && resolveWindowEnd(code.endDate) < now
+            const isNotStarted = code.startDate && resolveWindowStart(code.startDate) > now
+            const usageCount = usageCountFor(code)
+            const isUsageLimitReached = code.usageLimit && usageCount >= code.usageLimit
             const isScheduled = code.isScheduled && code.scheduledActivationDate && new Date(code.scheduledActivationDate) > now
 
             // 게임 코드인지 확인 (SELPIC-GAME-으로 시작)
@@ -354,13 +397,13 @@ export default function PromoCodeManager() {
                       <div>
                         <span className="text-gray-500">Usage:</span>
                         <span className="ml-2 font-medium">
-                          {code.usageCount} / {code.usageLimit || '∞'}
+                          {usageCount} / {code.usageLimit || '∞'}
                         </span>
                       </div>
                       <div>
                         <span className="text-gray-500">Valid Until:</span>
                         <span className="ml-2 font-medium">
-                          {new Date(code.endDate).toLocaleDateString()}
+                          {formatWindowDate(code.endDate)}
                         </span>
                       </div>
                     </div>
@@ -465,15 +508,13 @@ function PromoCodeModal({
     allowVIPStacking: code?.allowVIPStacking ?? true,
     applicableCategories: code?.applicableCategories || [],
     applicableProducts: code?.applicableProducts || [],
-    startDate: code?.startDate ? new Date(code.startDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-    endDate: code?.endDate ? new Date(code.endDate).toISOString().split('T')[0] : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    startDate: toDateInputValue(code?.startDate) || brisbaneTodayInputValue(),
+    endDate: toDateInputValue(code?.endDate) || brisbaneTodayInputValue(new Date(), 30),
     usageLimit: code?.usageLimit || 0,
     userUsageLimit: code?.userUsageLimit || 1,
     isActive: code?.isActive ?? true,
     isScheduled: code?.isScheduled || false,
-    scheduledActivationDate: code?.scheduledActivationDate 
-      ? new Date(code.scheduledActivationDate).toISOString().slice(0, 16) 
-      : ''
+    scheduledActivationDate: toDateTimeLocalInputValue(code?.scheduledActivationDate)
   })
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -508,8 +549,8 @@ function PromoCodeModal({
 
     onSave({
       ...formData,
-      startDate: new Date(formData.startDate),
-      endDate: new Date(formData.endDate),
+      startDate: fromDateInputValue(formData.startDate, code?.startDate),
+      endDate: fromDateInputValue(formData.endDate, code?.endDate),
       minPurchaseAmount: formData.minPurchaseAmount || undefined,
       maxDiscountAmount: formData.maxDiscountAmount || undefined,
       applicableCategories: formData.applicableCategories.length > 0 ? formData.applicableCategories : undefined,
@@ -756,6 +797,9 @@ function PromoCodeModal({
                 />
               </div>
             </div>
+            <p className="text-xs text-gray-500">
+              The code works from the start of the first day to the end of the last day (Brisbane time).
+            </p>
           </div>
 
           {/* Usage Limits */}
@@ -774,7 +818,7 @@ function PromoCodeModal({
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   placeholder="Leave empty for unlimited"
                 />
-                <p className="text-xs text-gray-500 mt-1">Total number of times this code can be used (leave empty for unlimited)</p>
+                <p className="text-xs text-gray-500 mt-1">Total number of times this code can be used (leave empty for unlimited). Counted from orders that are not cancelled and checked when the customer places the order.</p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -828,7 +872,7 @@ function PromoCodeModal({
                   onChange={(e) => setFormData(prev => ({ ...prev, scheduledActivationDate: e.target.value }))}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   required={formData.isScheduled}
-                  min={new Date().toISOString().slice(0, 16)}
+                  min={toDateTimeLocalInputValue(new Date())}
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   The promo code will be automatically activated at this date and time

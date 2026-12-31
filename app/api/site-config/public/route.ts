@@ -36,7 +36,9 @@ function getSiteConfigClient(): SupabaseClient | null {
  * Public storefront CMS snapshot from server-side Supabase client.
  * Short CDN cache (60s) + SWR — admin edits appear within ~60–300s on storefront.
  */
-export async function GET() {
+export async function GET(req: Request) {
+  // Admin reads bypass the CDN so a stale snapshot is never saved back.
+  const bypassCache = new URL(req.url).searchParams.has('cb')
   const client = getSiteConfigClient()
   if (!client) {
     return NextResponse.json(
@@ -83,7 +85,11 @@ export async function GET() {
         updatedAt: data?.updated_at || null,
         value,
       },
-      { headers: { 'Cache-Control': PUBLIC_SITE_CONFIG_CACHE_CONTROL } }
+      {
+        headers: {
+          'Cache-Control': bypassCache ? PUBLIC_SITE_CONFIG_NO_STORE : PUBLIC_SITE_CONFIG_CACHE_CONTROL,
+        },
+      }
     )
   } catch (e) {
     return NextResponse.json(

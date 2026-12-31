@@ -34,6 +34,12 @@ import {
   canonicalRowForStoredCategory,
   editorCategoryValue,
 } from '@/lib/community/navCategories'
+import {
+  ADMIN_UNSUPPORTED_CONTROLS,
+  adminCommunityFallbackState,
+  adminCommunityWriteBlock,
+  type AdminCommunityLoadState,
+} from '@/lib/adminUnsupportedControls'
 
 interface Post {
   id: number
@@ -108,6 +114,13 @@ function AdminCommunityPageContent() {
   const [newComment, setNewComment] = useState('')
   const [categories, setCategories] = useState<CommunityCategory[]>([])
   const [useRemoteCommunity, setUseRemoteCommunity] = useState(false)
+  const [communityLoadState, setCommunityLoadState] = useState<AdminCommunityLoadState>('loading')
+  const [communityReloadKey, setCommunityReloadKey] = useState(0)
+  const blockCommunityWrite = () => {
+    const blocked = adminCommunityWriteBlock(communityLoadState)
+    if (blocked) alert(blocked)
+    return !!blocked
+  }
   const [isCategoryManageModalOpen, setIsCategoryManageModalOpen] = useState(false)
   const [editingCategory, setEditingCategory] = useState<CommunityCategory | null>(null)
   const [newCategoryForm, setNewCategoryForm] = useState({
@@ -149,6 +162,7 @@ function AdminCommunityPageContent() {
         return
       }
 
+      if (process.env.NODE_ENV === 'production') return
       localStorage.setItem('community-categories', JSON.stringify(sortedCategories))
     },
     [useRemoteCommunity]
@@ -368,6 +382,7 @@ function AdminCommunityPageContent() {
         if (cancelled) return
         if (res.ok && data.ok && Array.isArray(data.posts) && Array.isArray(data.categories)) {
           setUseRemoteCommunity(true)
+          setCommunityLoadState('remote')
           setPosts(data.posts)
           setCategories(defaultCategories)
           return
@@ -375,16 +390,24 @@ function AdminCommunityPageContent() {
       } catch {
         /* local fallback */
       }
-      if (!cancelled) loadLocalFallback()
+      if (cancelled) return
+      const fallback = adminCommunityFallbackState(process.env.NODE_ENV)
+      setCommunityLoadState(fallback)
+      if (fallback === 'failed') {
+        setCategories(defaultCategories)
+        return
+      }
+      loadLocalFallback()
     })()
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [communityReloadKey])
 
   // 새 게시물 작성
   const handleCreatePost = async () => {
+    if (blockCommunityWrite()) return
     if (!newPost.title.trim() || !newPost.content.trim()) {
       alert('Please fill in both title and content')
       return
@@ -446,6 +469,7 @@ function AdminCommunityPageContent() {
 
   // 게시물 삭제
   const handleDeletePost = async (postId: number) => {
+    if (blockCommunityWrite()) return
     if (!confirm('Are you sure you want to delete this post? This action cannot be undone.')) return
 
     if (useRemoteCommunity) {
@@ -496,6 +520,7 @@ function AdminCommunityPageContent() {
 
   // 게시물 업데이트
   const handleUpdatePost = async () => {
+    if (blockCommunityWrite()) return
     if (!editingPost || !editPostForm.title.trim() || !editPostForm.content.trim()) {
       alert('Please fill in both title and content')
       return
@@ -566,6 +591,7 @@ function AdminCommunityPageContent() {
 
   // 댓글 추가
   const handleAddComment = async () => {
+    if (blockCommunityWrite()) return
     if (!selectedPost || !newComment.trim()) {
       alert('Please enter a comment')
       return
@@ -633,6 +659,7 @@ function AdminCommunityPageContent() {
 
   // 댓글 삭제
   const handleDeleteComment = async (commentId: number) => {
+    if (blockCommunityWrite()) return
     if (!selectedPost) return
 
     if (!confirm('Are you sure you want to delete this comment?')) return
@@ -744,7 +771,9 @@ function AdminCommunityPageContent() {
           showLanguageSelector={false}
           customActions={
             <button
-              onClick={() => setIsNewPostModalOpen(true)}
+              onClick={() => {
+                if (!blockCommunityWrite()) setIsNewPostModalOpen(true)
+              }}
               className="px-6 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 text-white rounded-xl font-semibold hover:from-cyan-700 hover:to-blue-700 transition-all shadow-lg hover:shadow-xl flex items-center gap-2"
             >
               <Plus className="w-5 h-5" />
@@ -754,6 +783,21 @@ function AdminCommunityPageContent() {
         />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          {communityLoadState === 'failed' && (
+            <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+              Could not load community posts from the server. Editing is disabled.{' '}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => {
+                  setCommunityLoadState('loading')
+                  setCommunityReloadKey((k) => k + 1)
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {/* Stats */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
             <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-100">
@@ -821,6 +865,7 @@ function AdminCommunityPageContent() {
           <div className="bg-white rounded-xl shadow-sm p-6 mb-6 border border-gray-100">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-gray-900">Category Filter</h3>
+              {ADMIN_UNSUPPORTED_CONTROLS.communityCategories ? (
               <button
                 onClick={() => setIsCategoryManageModalOpen(true)}
                 className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition-colors flex items-center gap-2"
@@ -828,6 +873,9 @@ function AdminCommunityPageContent() {
                 <Settings className="w-4 h-4" />
                 Manage
               </button>
+              ) : (
+                <span className="text-xs text-gray-500">Categories are fixed and cannot be edited here.</span>
+              )}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
               {activeCategories.map((category) => {

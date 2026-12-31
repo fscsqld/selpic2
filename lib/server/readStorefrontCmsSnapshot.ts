@@ -15,13 +15,14 @@ import {
   selectHotGoodsHubCms,
   type HotGoodsHubCmsSnapshot,
 } from '@/lib/hotGoodsHubCms'
-import { migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
+import { mergeDuplicatePolicyContentItems, migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
 import {
   ensureMarketSAuthorisedBrands,
   type MarketSAuthorisedBrand,
 } from '@/lib/marketSAuthorisedBrands'
 import { selectStickersHubCms, type StickersHubCmsSnapshot } from '@/lib/stickersHubCms'
 import { keepLastGoodRender } from '@/lib/seo/revalidationGuard'
+import { selectBenefitsCms, type BenefitsCmsSnapshot } from '@/lib/benefitsGradeTable'
 
 let cmsSnapshotAnonClient: SupabaseClient | null = null
 
@@ -87,7 +88,9 @@ export async function readStorefrontSectionContent(
   return migrateLegacyTermsDispatchContentItems(
     migrateLegacyContactHoursContentItems(
       migrateMarketSNamingContentItems(
-        migrateMarketSRefundPolicyContentItems(asArray<ContentItem>(obj?.contentItems))
+        migrateMarketSRefundPolicyContentItems(
+          mergeDuplicatePolicyContentItems(asArray<ContentItem>(obj?.contentItems))
+        )
       )
     )
   )
@@ -133,6 +136,11 @@ export async function readStorefrontHotGoodsHubCms(): Promise<HotGoodsHubCmsSnap
       Object.prototype.hasOwnProperty.call(obj, 'marketSAuthorisedBrands')
     ),
   }
+}
+
+/** VIP grade thresholds and benefits for /benefits first HTML. */
+export async function readStorefrontBenefitsCms(): Promise<BenefitsCmsSnapshot | null> {
+  return selectBenefitsCms(await readStorefrontCmsValue({ keepLastGood: true }))
 }
 
 /** Stickers hub hero + active collection cards for /stickers first HTML. */

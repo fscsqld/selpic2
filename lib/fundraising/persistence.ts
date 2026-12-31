@@ -99,22 +99,31 @@ export async function listFundraisingSettlementsFromDb(): Promise<FundraisingSet
   return (data || []).map((r) => r.payload as FundraisingSettlement).filter(Boolean)
 }
 
-export async function loadFundraisingSettingsFromDb(): Promise<FundraisingSettings> {
-  if (!isSupabaseConfigured()) return DEFAULT_FUNDRAISING_SETTINGS
+/** `strict` throws on read errors so an editor never treats defaults as saved values. */
+export async function loadFundraisingSettingsFromDb(opts?: { strict?: boolean }): Promise<FundraisingSettings> {
+  if (!isSupabaseConfigured()) {
+    if (opts?.strict) throw new Error('Supabase not configured')
+    return DEFAULT_FUNDRAISING_SETTINGS
+  }
   const admin = getSupabaseAdmin()
   const { data, error } = await admin.from('fundraising_settings').select('value').eq('id', 'global').maybeSingle()
+  if (error && opts?.strict) throw new Error(error.message)
   if (error || !data?.value) return DEFAULT_FUNDRAISING_SETTINGS
   return { ...DEFAULT_FUNDRAISING_SETTINGS, ...(data.value as Partial<FundraisingSettings>) }
 }
 
-export async function saveFundraisingSettingsToDb(settings: FundraisingSettings): Promise<void> {
-  if (!isSupabaseConfigured()) return
+export async function saveFundraisingSettingsToDb(
+  settings: FundraisingSettings
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isSupabaseConfigured()) return { ok: false, error: 'Supabase not configured' }
   const admin = getSupabaseAdmin()
-  await admin.from('fundraising_settings').upsert({
+  const { error } = await admin.from('fundraising_settings').upsert({
     id: 'global',
     value: settings,
     updated_at: nowIso(),
   })
+  if (error) return { ok: false, error: error.message }
+  return { ok: true }
 }
 
 /** Delete partner and related documents / settlements / lookup OTP+sessions / grant-account events. */

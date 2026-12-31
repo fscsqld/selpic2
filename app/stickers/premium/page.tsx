@@ -13,7 +13,7 @@ export default async function PremiumStickersPage() {
     <PremiumStickersClient
       initialProducts={initialProducts}
       initialCollection={
-        row ? { pageTitle: row.pageTitle || '', pageSubtitle: row.pageSubtitle || '' } : null
+        row ? { title: row.title || '', pageTitle: row.pageTitle || '', pageSubtitle: row.pageSubtitle || '' } : null
       }
     />
   )

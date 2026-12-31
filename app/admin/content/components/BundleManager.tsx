@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { Plus, Edit, Trash2, Package, Search, X } from 'lucide-react'
 import { useStore, Product, BundleItem } from '@/lib/store'
 import ProductImageUpload from '@/components/ProductImageUpload'
+import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
+import { bundleStockError, syncCatalogWithNotice } from '@/lib/adminProductForm'
 
 interface BundleManagerProps {
   showNotification: (type: 'success' | 'error' | 'info', message: string) => void
@@ -120,6 +122,12 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
       return
     }
 
+    const formError = catalogImagePersistError(formData.image) || bundleStockError(formData.stockQuantity)
+    if (formError) {
+      showNotification('error', formError)
+      return
+    }
+
     if (formData.bundleItems.length === 0) {
       showNotification('error', 'Please select at least 1 product.')
       return
@@ -135,7 +143,7 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
         category: 'Bundle',
         bundleItems: formData.bundleItems,
         isBundle: true,
-        inStock: formData.inStock,
+        inStock: formData.stockQuantity > 0,
         stockQuantity: formData.stockQuantity,
         safetyStock: formData.safetyStock,
         incomingStock: formData.incomingStock,
@@ -149,7 +157,8 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
           ...editingBundle,
           ...bundleData
         })
-        showNotification('success', 'Event Bundle has been updated.')
+        const notice = await syncCatalogWithNotice('Event Bundle has been updated.')
+        showNotification(notice.type, notice.message)
       } else {
         // 새 Event Bundle 추가 시 ID 생성
         const newBundle: Product = {
@@ -157,7 +166,8 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
           id: `bundle-${Date.now()}`,
         } as Product
         addProduct(newBundle)
-        showNotification('success', 'Event Bundle has been registered.')
+        const notice = await syncCatalogWithNotice('Event Bundle has been registered.')
+        showNotification(notice.type, notice.message)
       }
 
       closeModal()
@@ -170,7 +180,9 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
   const handleDelete = (bundle: Product) => {
     if (confirm(`Are you sure you want to delete the Event Bundle "${bundle.name}"?`)) {
       deleteProduct(bundle.id)
-      showNotification('success', 'Event Bundle has been deleted.')
+      void syncCatalogWithNotice('Event Bundle has been deleted.').then((notice) =>
+        showNotification(notice.type, notice.message)
+      )
     }
   }
 
@@ -372,15 +384,17 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Stock Quantity
+                    Stock Quantity <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="number"
-                    min="0"
-                    value={formData.stockQuantity}
+                    min="1"
+                    required
+                    value={formData.stockQuantity || ''}
                     onChange={(e) => setFormData({ ...formData, stockQuantity: parseInt(e.target.value) || 0 })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                   />
+                  <p className="mt-1 text-xs text-gray-500">At least 1. Customers cannot buy a bundle with 0 stock.</p>
                 </div>
               </div>
 
@@ -391,7 +405,7 @@ export default function BundleManager({ showNotification }: BundleManagerProps) 
                 </label>
                 <ProductImageUpload
                   currentImage={formData.image}
-                  onImageChange={(image) => setFormData({ ...formData, image })}
+                  onImageChange={(image) => setFormData((prev) => ({ ...prev, image }))}
                 />
               </div>
 

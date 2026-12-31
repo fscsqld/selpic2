@@ -7,7 +7,11 @@ import AdminProductHeader from '@/components/AdminProductHeader'
 import MediaUpload from '@/components/MediaUpload'
 import { stickerPresetForAdminForm } from '@/lib/stickerSheetLayout'
 import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
+import AdminStockStatus from '@/components/admin/AdminStockStatus'
+import { STATIONERY_ESSENTIALS_ADMIN_HINT, adminEffectiveInStock, derivedStickerGrid } from '@/lib/adminProductForm'
 import {
+  MIXED_LABELS_STOREFRONT_NAME_MAX,
+  getMixedLabelsNameMaxLength,
   MIXED_LABELS_SUBCATEGORY,
   MIXED_LABELS_ADMIN_SHEET_INTRO,
   MIXED_LABELS_ADMIN_SHEET_RANDOM_NOTE,
@@ -36,6 +40,7 @@ interface StickerFormData {
   subcategory?: string
   description: string
   inStock: boolean
+  stockQuantity?: number
   size?: string
   material?: string
   color?: string
@@ -315,18 +320,12 @@ export default function StickersPage() {
     }
     
     try {
-      const hasStickerDims =
-        !isMixedLabelsProduct &&
-        formData.stickerWidthMm != null &&
-        formData.stickerHeightMm != null &&
-        formData.stickerCols != null &&
-        formData.stickerRows != null
-      const optionalSticker = hasStickerDims
+      const derivedGrid = isMixedLabelsProduct ? null : derivedStickerGrid(formData)
+      const optionalSticker = derivedGrid
         ? {
             stickerWidthMm: Number(formData.stickerWidthMm),
             stickerHeightMm: Number(formData.stickerHeightMm),
-            stickerCols: Number(formData.stickerCols),
-            stickerRows: Number(formData.stickerRows),
+            ...derivedGrid,
             stickerGapMm:
               formData.stickerGapMm != null ? Number(formData.stickerGapMm) : 2
           }
@@ -357,10 +356,7 @@ export default function StickersPage() {
         ? {
             customizationMode: mixedLabelsFormDefaults().customizationMode,
             mixedSheetTemplateId: resolveMixedSheetTemplateId(formData.mixedSheetTemplateId),
-            mixedLabelsNameMaxLength: Math.max(
-              1,
-              Math.min(20, Number(formData.mixedLabelsNameMaxLength) || 6)
-            ),
+            mixedLabelsNameMaxLength: getMixedLabelsNameMaxLength(formData),
             mixedLabelsNameHint: formData.mixedLabelsNameHint?.trim() || '',
             mixedLabelsSheetBundles: mixedLabelsBundles,
             size: formData.size?.trim() || mixedLabelsFormDefaults().size,
@@ -399,6 +395,7 @@ export default function StickersPage() {
 
       const basePayload = {
         ...formData,
+        inStock: adminEffectiveInStock(formData),
         color: STICKER_PRODUCT_COLOR,
         stickerSheetQuantity: normalizedStickerSheetQuantity,
         ...optionalSticker,
@@ -590,7 +587,7 @@ export default function StickersPage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Notification */}
         {notification.show && (
-          <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg max-w-sm ${
+          <div className={`fixed top-4 right-4 z-[100] p-4 rounded-lg shadow-lg max-w-sm ${
             notification.type === 'success' 
               ? 'bg-green-500 text-white' 
               : notification.type === 'error'
@@ -664,13 +661,13 @@ export default function StickersPage() {
           <div className="bg-white rounded-lg shadow-sm p-6">
             <div className="text-sm font-medium text-gray-500">In Stock</div>
             <div className="text-2xl font-bold text-green-600">
-              {filteredProducts.filter(p => p.inStock).length}
+              {filteredProducts.filter(p => adminEffectiveInStock(p)).length}
             </div>
           </div>
           <div className="bg-white rounded-lg shadow-sm p-6">
             <div className="text-sm font-medium text-gray-500">Out of Stock</div>
             <div className="text-2xl font-bold text-red-600">
-              {filteredProducts.filter(p => !p.inStock).length}
+              {filteredProducts.filter(p => !adminEffectiveInStock(p)).length}
             </div>
           </div>
           <div className="bg-white rounded-lg shadow-sm p-6">
@@ -723,11 +720,11 @@ export default function StickersPage() {
                           </span>
                         )}
                         <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded ${
-                          product.inStock 
+                          adminEffectiveInStock(product)
                             ? 'bg-green-100 text-green-800' 
                             : 'bg-red-100 text-red-800'
                         }`}>
-                          {product.inStock ? 'In Stock' : 'Out of Stock'}
+                          {adminEffectiveInStock(product) ? 'In Stock' : 'Out of Stock'}
                         </span>
                       </div>
                     </div>
@@ -880,12 +877,15 @@ export default function StickersPage() {
                           <input
                             type="number"
                             name="mixedLabelsNameMaxLength"
-                            value={formData.mixedLabelsNameMaxLength ?? 6}
+                            value={Math.min(MIXED_LABELS_STOREFRONT_NAME_MAX, formData.mixedLabelsNameMaxLength ?? 6)}
                             onChange={handleInputChange}
                             min={1}
-                            max={20}
+                            max={MIXED_LABELS_STOREFRONT_NAME_MAX}
                             className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 bg-white"
                           />
+                          <p className="mt-1 text-xs text-amber-800">
+                            1 to {MIXED_LABELS_STOREFRONT_NAME_MAX} characters.
+                          </p>
                         </div>
                       </div>
 
@@ -997,16 +997,17 @@ export default function StickersPage() {
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500">Columns</label>
-                      <input type="number" name="stickerCols" value={formData.stickerCols ?? ''} onChange={handleInputChange} min={1} placeholder="e.g. 3" className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm" />
+                      <input type="number" name="stickerCols" value={derivedStickerGrid(formData)?.stickerCols ?? ''} readOnly aria-label="Columns (automatic)" placeholder="Auto" className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm bg-gray-100 text-gray-600" />
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500">Rows</label>
-                      <input type="number" name="stickerRows" value={formData.stickerRows ?? ''} onChange={handleInputChange} min={1} placeholder="e.g. 8" className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm" />
+                      <input type="number" name="stickerRows" value={derivedStickerGrid(formData)?.stickerRows ?? ''} readOnly aria-label="Rows (automatic)" placeholder="Auto" className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm bg-gray-100 text-gray-600" />
                     </div>
                     <div>
                       <label className="block text-xs text-gray-500">Gap (mm)</label>
                       <input type="number" name="stickerGapMm" value={formData.stickerGapMm ?? ''} onChange={handleInputChange} min={0} step={0.5} placeholder="e.g. 2" className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm" />
                     </div>
+                    <p className="col-span-2 md:col-span-5 text-xs text-gray-500">Columns and rows are calculated automatically from width, height and subcategory.</p>
                   </div>
                   )}
 
@@ -1086,7 +1087,7 @@ export default function StickersPage() {
                   {!isMixedLabelsProduct && (
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Material
+                      Material (admin only, not shown to customers)
                     </label>
                     <select
                       name="material"
@@ -1157,12 +1158,12 @@ export default function StickersPage() {
 
                   {isStationeryEssentialsProduct && (
                     <div className="md:col-span-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-                      Stationery Essentials selected: name-sticker sheet quantity is hidden.
-                      Use Customization Options type "image" for customer file uploads.
+                      {STATIONERY_ESSENTIALS_ADMIN_HINT}
                     </div>
                   )}
 
                   {/* Stock status */}
+                  <AdminStockStatus product={formData} editHint="Change the quantity in All Products.">
                   <div className="flex items-center">
                     <input
                       type="checkbox"
@@ -1175,6 +1176,7 @@ export default function StickersPage() {
                       In Stock
                     </label>
                   </div>
+                  </AdminStockStatus>
 
                   {/* Image upload — Supabase URL required (base64 is stripped on catalog sync) */}
                   <div className="md:col-span-2">

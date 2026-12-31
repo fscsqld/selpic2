@@ -29,7 +29,15 @@ import {
   isShopProfileSeedUser,
   phoneForShopProfileOrderMatch,
 } from '@/lib/shopProfileUsers'
-import { syncVipManualGradeOverrideToServer } from '@/lib/admin/syncVipManualGradeOverride'
+import {
+  fetchVipManualGradeOverridesFromServer,
+  syncVipManualGradeOverrideToServer,
+} from '@/lib/admin/syncVipManualGradeOverride'
+import {
+  normalizeVipOverrideEmail,
+  reconcileLocalVipOverride,
+  type VipManualGradeOverride,
+} from '@/lib/vipManualGradeOverride'
 import {
   type AuthUserListRow,
   authRowToShopProfileSeed,
@@ -203,11 +211,36 @@ export default function GradeStatusMonitoringPage() {
     }
   }, [])
 
+  const [serverOverrides, setServerOverrides] = useState<VipManualGradeOverride[] | null>(null)
+  const [overridesLoadFailed, setOverridesLoadFailed] = useState(false)
+
+  const loadServerOverrides = useCallback(async () => {
+    setOverridesLoadFailed(false)
+    const overrides = await fetchVipManualGradeOverridesFromServer()
+    setServerOverrides(overrides)
+    setOverridesLoadFailed(!overrides)
+  }, [])
+
+  useEffect(() => {
+    if (_hasHydrated) void loadServerOverrides()
+  }, [_hasHydrated, loadServerOverrides])
+
   // Keep grade dashboards (including Borderline Customers) aligned with latest order ledger.
   useEffect(() => {
     if (!_hasHydrated) return
-    recalculateAllUserGrades(users, orders, updateUser)
-  }, [_hasHydrated, users, orders, updateUser])
+    let reconciled = false
+    if (serverOverrides) {
+      users.forEach((user: User) => {
+        if (isShopProfileSeedUser(user)) return
+        const patch = reconcileLocalVipOverride(user, serverOverrides)
+        if (!patch) return
+        updateUser(user.id, patch)
+        reconciled = true
+      })
+    }
+    // Recalculate on the next pass so it sees the reconciled overrides.
+    if (!reconciled) recalculateAllUserGrades(users, orders, updateUser)
+  }, [_hasHydrated, users, orders, updateUser, serverOverrides])
 
   // 등급별 통계 계산
   const gradeStats = useMemo(() => {
@@ -346,6 +379,16 @@ export default function GradeStatusMonitoringPage() {
         gradeUpdatedAt: new Date().toISOString()
       }
       
+      const key = normalizeVipOverrideEmail(email)
+      setServerOverrides((prev) => prev && [
+        ...prev.filter((row) => normalizeVipOverrideEmail(row.email) !== key),
+        {
+          email: key,
+          gradeCode: editFormData.gradeCode,
+          reason: editFormData.reason.trim() || undefined,
+          updatedAt: updatedUser.gradeUpdatedAt || '',
+        },
+      ])
       updateUser(selectedUser.id, updatedUser)
       setIsEditModalOpen(false)
       setSelectedUser(null)
@@ -357,27 +400,29 @@ export default function GradeStatusMonitoringPage() {
     }
   }
 
-  const handleRemoveOverride = async (user: User) => {
+  const handleRemoveOverride = async (rawEmail: string) => {
+    const email = normalizeVipOverrideEmail(rawEmail)
+    if (!email) return
+    if (!confirm(`Remove the manual grade for ${email}? The grade will follow their sales again.`)) return
     setIsLoading(true)
     try {
-      const email = (user.email || '').trim()
-      if (email) {
-        const sync = await syncVipManualGradeOverrideToServer({
-          email,
-          gradeCode: user.currentGrade ?? 0,
-          mode: 'clear',
-        })
-        if (!sync.ok) {
-          alert(sync.error || 'Failed to clear server VIP override.')
-          return
-        }
+      const sync = await syncVipManualGradeOverrideToServer({
+        email,
+        gradeCode: 0,
+        mode: 'clear',
+      })
+      if (!sync.ok) {
+        alert(sync.error || 'Failed to clear server VIP override.')
+        return
       }
-      const updatedUser: User = {
-        ...user,
-        manualGradeOverride: false,
-        gradeOverrideReason: undefined
-      }
-      updateUser(user.id, updatedUser)
+      setServerOverrides((prev) => prev && prev.filter((row) => normalizeVipOverrideEmail(row.email) !== email))
+      users
+        .filter((user: User) => normalizeVipOverrideEmail(user.email) === email)
+        .forEach((user: User) =>
+          updateUser(user.id, { manualGradeOverride: false, gradeOverrideReason: undefined })
+        )
+      setIsEditModalOpen(false)
+      setSelectedUser(null)
     } catch (error) {
       console.error('Error removing override:', error)
     } finally {
@@ -501,6 +546,66 @@ export default function GradeStatusMonitoringPage() {
                 )
               })}
             </div>
+          </div>
+
+          <div className="bg-white rounded-xl border shadow-sm p-6 mb-6">
+            <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+              <Edit className="text-indigo-600" size={20} />
+              Manual Grade Overrides
+            </h2>
+            <p className="text-sm text-gray-500 mt-1 mb-4">
+              Checkout uses these grades until the override is removed.
+            </p>
+            {overridesLoadFailed ? (
+              <div className="text-sm text-red-700">
+                Manual overrides could not be loaded. Grades shown here may differ from checkout.{' '}
+                <button onClick={() => void loadServerOverrides()} className="underline font-medium">
+                  Retry
+                </button>
+              </div>
+            ) : !serverOverrides ? (
+              <p className="text-sm text-gray-500">Loading...</p>
+            ) : serverOverrides.length === 0 ? (
+              <p className="text-sm text-gray-500">No manual overrides.</p>
+            ) : (
+              <ul className="divide-y divide-gray-200">
+                {serverOverrides.map((row) => {
+                  const user = users.find(
+                    (u: User) => normalizeVipOverrideEmail(u.email) === normalizeVipOverrideEmail(row.email)
+                  )
+                  return (
+                    <li key={row.email} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        {user?.name && <div className="text-sm font-medium text-gray-900">{user.name}</div>}
+                        <div className="text-sm text-gray-600 break-all">{row.email}</div>
+                        {row.reason && <div className="text-xs text-gray-500 mt-1">{row.reason}</div>}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <GradeBadge gradeCode={row.gradeCode} />
+                        {canWrite && user && (
+                          <button
+                            onClick={() => handleEditGrade(user)}
+                            className="text-indigo-600 hover:text-indigo-900 p-1"
+                            title="Edit Grade"
+                          >
+                            <Edit size={16} />
+                          </button>
+                        )}
+                        {canWrite && (
+                          <button
+                            onClick={() => void handleRemoveOverride(row.email)}
+                            disabled={isLoading}
+                            className="px-3 py-1.5 text-sm text-red-700 border border-red-200 rounded-lg hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Remove override
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </div>
 
           {/* 경계선 고객 목록 */}
@@ -855,6 +960,15 @@ export default function GradeStatusMonitoringPage() {
                                   <div className="text-xs text-amber-700 font-medium mb-1">Previous Reason:</div>
                                   <div className="text-sm text-amber-800">{selectedUser.gradeOverrideReason}</div>
                                 </div>
+                              )}
+                              {canWrite && (
+                                <button
+                                  onClick={() => void handleRemoveOverride(selectedUser.email)}
+                                  disabled={isLoading}
+                                  className="mt-3 px-3 py-1.5 text-sm font-medium text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 disabled:opacity-50"
+                                >
+                                  Remove override
+                                </button>
                               )}
                             </div>
                           </div>

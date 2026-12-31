@@ -90,6 +90,12 @@ describe('sitemap and route coverage', () => {
     }
   })
 
+  it('keeps the per-browser promo codes page out of search but crawlable', () => {
+    expect(read('app/promo-codes/layout.tsx')).toContain('index: false')
+    expect(buildStorefrontSitemapListingPaths({}).map((p) => p.path)).not.toContain('/promo-codes')
+    expect(isCrawlAllowed('/promo-codes')).toBe(true)
+  })
+
   it('gives every public route its own metadata or a robots block', () => {
     const missing = listFiles('app')
       .filter((f) => f.endsWith('/page.tsx') && f !== 'app/page.tsx')
@@ -106,7 +112,7 @@ describe('sitemap and route coverage', () => {
   it('refreshes prerendered CMS pages and the sitemap', () => {
     expect(read('app/sitemap.ts')).toContain('export const revalidate')
     expect(read('app/sitemap.ts')).not.toContain('new Date()')
-    const readers = /readStorefront(CatalogProducts|SectionContent|CmsNav|HomeCmsSnapshot)\(/
+    const readers = /readStorefront(CatalogProducts|SectionContent|CmsNav|HomeCmsSnapshot|BenefitsCms)\(/
     for (const file of listFiles('app').filter((f) => /\/(page|layout)\.tsx$/.test(f) && !f.includes('['))) {
       if (!readers.test(read(file))) continue
       const source = read(file) + (file.startsWith('app/stickers/') ? read('app/stickers/layout.tsx') : '')
@@ -156,6 +162,7 @@ describe('server CMS survives until remote sync', () => {
       if (/pickJsonLdShippingOptions\(/.test(source)) expect(source, file).toContain('mounted && siteConfigRemoteSynced')
     }
     for (const file of [
+      'app/benefits/BenefitsClient.tsx',
       'app/hot-goods/HotGoodsClient.tsx',
       'app/stickers/StickersHubClient.tsx',
       'app/stickers/basic/BasicStickersClient.tsx',

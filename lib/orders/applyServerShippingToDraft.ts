@@ -5,6 +5,7 @@ import {
   computeChargedShippingPrice,
 } from '@/lib/shipping/computeChargedShippingPrice'
 import { buildOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
+import { computeVipCheckoutBenefit } from '@/lib/checkout/vipCheckoutDiscount'
 import {
   getCartShippingRequirement,
   isShippingOptionCompatible,
@@ -20,7 +21,10 @@ function audCents(amount: number): number {
  * Re-validate shipping option against CMS and overwrite draft shipping fields
  * (name, tracking flags, charged price). Recalculates `total` to stay consistent.
  */
-export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promise<OrderDraft> {
+export async function applyServerShippingToDraft(
+  orderDraft: OrderDraft,
+  options?: { /** Guests never receive VIP benefits. */ applyVip?: boolean }
+): Promise<OrderDraft> {
   const optionId = String(orderDraft.shippingOptionId || '').trim()
   if (!optionId) {
     throw new Error('Please select a shipping option.')
@@ -31,7 +35,7 @@ export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promis
     throw new Error('Selected shipping option is not available.')
   }
 
-  const { option, freeShippingSettings, vipFreeShippingByGrade, shippingOptions } = found
+  const { option, freeShippingSettings, vipFreeShippingByGrade, vipGradeBenefits, shippingOptions } = found
   const shippingRequirement = getCartShippingRequirement(
     (orderDraft.items || []).map((item) => ({
       product: {
@@ -62,8 +66,13 @@ export async function applyServerShippingToDraft(orderDraft: OrderDraft): Promis
     orderDraft.vipGradeCode !== undefined && orderDraft.vipGradeCode !== null
       ? Number(orderDraft.vipGradeCode)
       : NaN
-  const vipFreeShipping =
-    Number.isFinite(vipGrade) && Boolean(vipFreeShippingByGrade[vipGrade])
+  let vipFreeShipping = false
+  if (options?.applyVip !== false && Number.isFinite(vipGrade)) {
+    // Free shipping does not depend on cart lines, only on the subtotal and event window.
+    vipFreeShipping = vipGradeBenefits
+      ? Boolean(computeVipCheckoutBenefit(vipGradeBenefits, vipGrade, itemsSubtotal)?.freeShipping)
+      : Boolean(vipFreeShippingByGrade[vipGrade])
+  }
 
   const charged = computeChargedShippingPrice(
     option,

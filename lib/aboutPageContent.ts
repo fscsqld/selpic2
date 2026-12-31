@@ -68,3 +68,39 @@ export function resolveAboutLinkUrl(
   const fromRaw = items.find((i) => i.title === title && i.type === 'link')
   return fromRaw?.linkUrl?.trim() || defaultUrl
 }
+
+/** Seeded destinations of the second About buttons. These verticals are retired. */
+const LEGACY_SECONDARY_ABOUT_LINKS = new Set(['/stamp', '/stamps', '/phone-cases'])
+
+const SECONDARY_ABOUT_ALIASES: Record<string, string> = {
+  'Hero Customize Button': 'Hero Customize 버튼',
+  'Hero Customize Button Link': 'Hero Customize 버튼 링크',
+  'CTA Start Creating Button': 'CTA Start Creating 버튼',
+  'CTA Start Creating Button Link': 'CTA Start Creating 버튼 링크',
+}
+
+function aboutLinkKey(url: string): string {
+  const raw = url.trim().toLowerCase().replace(/\/+(?=$|[?#])/, '')
+  if (!raw) return '/'
+  return /^([a-z][a-z0-9+.-]*:|\/|#)/.test(raw) ? raw : `/${raw}`
+}
+
+/**
+ * Optional second button in an About section. Shown only when both label and link are set,
+ * the link differs from the main button, and it is not a retired default destination.
+ */
+export function resolveAboutSecondaryButton(
+  items: AboutCmsItem[],
+  title: 'Hero Customize Button' | 'CTA Start Creating Button',
+  primaryUrl: string
+): { label: string; href: string } | null {
+  const getContent = createAboutContentGetter(items)
+  const label = (getContent(title) || getContent(SECONDARY_ABOUT_ALIASES[title])).trim()
+  const linkTitle = `${title} Link`
+  const href =
+    resolveAboutLinkUrl(items, linkTitle, '') || resolveAboutLinkUrl(items, SECONDARY_ABOUT_ALIASES[linkTitle], '')
+  if (!label || !href) return null
+  const key = aboutLinkKey(href)
+  if (key === aboutLinkKey(primaryUrl) || LEGACY_SECONDARY_ABOUT_LINKS.has(key)) return null
+  return { label, href }
+}

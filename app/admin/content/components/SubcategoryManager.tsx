@@ -7,9 +7,39 @@ import { useStore } from '@/lib/store'
 import MediaUpload from '@/components/MediaUpload'
 import {
   buildCategorySubcategoryPath,
+  defaultSubcategoryPageTitle,
+  findSubcategoryLinkConflict,
   normalizeSubcategoryLinkUrl,
+  subcategoryImageForIconType,
+  validateSubcategoryLinkUrl,
   type SubcategoryParent,
 } from '@/lib/subcategoryLinkUrl'
+import { getStickersSubcategoryHref, productMatchesStickersSubcategorySlug } from '@/lib/stickersSubcategoryHref'
+import { lastCmsItemDeleteBlockMessage } from '@/lib/cmsAdminGuards'
+
+function SubcategoryLinkHint({
+  category,
+  title,
+  linkUrl,
+  siblings,
+  currentId,
+}: {
+  category: SubcategoryParent
+  title: string
+  linkUrl: string
+  siblings: SubcategoryItem[]
+  currentId?: string
+}) {
+  const error = validateSubcategoryLinkUrl(category, linkUrl)
+  if (error) return <p className="text-xs text-red-600 mt-1">{error}</p>
+  const conflict = findSubcategoryLinkConflict(category, title, linkUrl, siblings, currentId)
+  if (!conflict) return null
+  return (
+    <p className="text-xs text-amber-700 mt-1">
+      This opens {conflict.href}, which &quot;{conflict.title}&quot; already uses. Enter a different link to give it its own page.
+    </p>
+  )
+}
 
 const SubcategoryImage = ({ src, emoji, alt, className = '', wrapperClassName = '' }: { src?: string, emoji?: string, alt: string, className?: string, wrapperClassName?: string }) => {
   const [imageError, setImageError] = useState(false)
@@ -87,8 +117,14 @@ export default function SubcategoryManager({
     .sort((a, b) => a.order - b.order)
 
   // 상품 개수 계산 (서브카테고리별)
+  const isStickers = category === 'stickers'
+  const categoryLabel = CATEGORY_LABELS[category]
+
   const getProductCount = useMemo(() => {
-    return (subcategoryTitle: string) => {
+    return (subcategory: { title: string; linkUrl: string }) => {
+      const subcategoryTitle = subcategory.title || ''
+      const href = category === 'stickers' ? getStickersSubcategoryHref(subcategory) : ''
+      const slug = href.startsWith('/stickers/') ? href.slice('/stickers/'.length) : ''
       return products.filter(product => {
         const normalizedCategory = (product.category || '').toLowerCase().replace(/[\s-]/g, '')
         const normalizedSubcategory = (product.subcategory || '').toLowerCase().replace(/[\s-]/g, '')
@@ -98,7 +134,11 @@ export default function SubcategoryManager({
           (normalizedCategory === 'stickers' && category === 'stickers') ||
           (normalizedCategory === 'stamps' && category === 'stamps') ||
           (normalizedCategory === 'phonecases' && category === 'phone-cases') ||
-          (normalizedCategory === 'hotgoods' || normalizedCategory === 'markets' && category === 'hot-goods')
+          ((normalizedCategory === 'hotgoods' || normalizedCategory === 'markets') && category === 'hot-goods')
+
+        if (categoryMatch && slug) {
+          return productMatchesStickersSubcategorySlug(product.subcategory, slug, subcategoryTitle)
+        }
         
         return categoryMatch && normalizedSubcategory === normalizedTitle
       }).length
@@ -134,6 +174,11 @@ export default function SubcategoryManager({
       showNotification('error', 'Please fill in title')
       return
     }
+    const linkError = validateSubcategoryLinkUrl(category, newSubcategory.linkUrl)
+    if (linkError) {
+      showNotification('error', linkError)
+      return
+    }
     const normalizedLinkUrl = normalizeSubcategoryLinkUrl(
       category,
       newSubcategory.title,
@@ -146,8 +191,9 @@ export default function SubcategoryManager({
     // pageTitle과 pageSubtitle이 비어있으면 기본값 설정
     const subcategoryToAdd = {
       ...newSubcategory,
+      imageUrl: subcategoryImageForIconType(iconType, newSubcategory.imageUrl),
       linkUrl: normalizedLinkUrl,
-      pageTitle: newSubcategory.pageTitle || `${newSubcategory.title} Stickers`,
+      pageTitle: newSubcategory.pageTitle || defaultSubcategoryPageTitle(category, newSubcategory.title),
       pageSubtitle: newSubcategory.pageSubtitle || newSubcategory.description
     }
     onAddSubcategory(subcategoryToAdd)
@@ -188,6 +234,13 @@ export default function SubcategoryManager({
       showNotification('error', 'Please fill in title')
       return
     }
+    // An untouched stored link never blocks saving other fields.
+    const linkError =
+      editForm.linkUrl === editingSubcategory.linkUrl ? null : validateSubcategoryLinkUrl(category, editForm.linkUrl)
+    if (linkError) {
+      showNotification('error', linkError)
+      return
+    }
     const normalizedLinkUrl = normalizeSubcategoryLinkUrl(
       category,
       editForm.title,
@@ -200,8 +253,9 @@ export default function SubcategoryManager({
     // pageTitle과 pageSubtitle이 비어있으면 기본값 설정
     const updates = {
       ...editForm,
+      imageUrl: subcategoryImageForIconType(editIconType, editForm.imageUrl),
       linkUrl: normalizedLinkUrl,
-      pageTitle: editForm.pageTitle || `${editForm.title} Stickers`,
+      pageTitle: editForm.pageTitle || defaultSubcategoryPageTitle(category, editForm.title),
       pageSubtitle: editForm.pageSubtitle || editForm.description
     }
     onUpdateSubcategory(editingSubcategory.id, updates)
@@ -210,6 +264,15 @@ export default function SubcategoryManager({
   }
 
   const handleDelete = (id: string) => {
+    // SEO and the sitemap fall back to default collections when no sticker subcategory is left.
+    const blocked = lastCmsItemDeleteBlockMessage(
+      isStickers ? filteredItems.length : subcategoryItems.length,
+      isStickers ? 'sticker subcategory' : 'subcategory'
+    )
+    if (blocked) {
+      showNotification('error', blocked)
+      return
+    }
     if (confirm('Are you sure you want to delete this subcategory?')) {
       onDeleteSubcategory(id)
       showNotification('success', 'Subcategory deleted successfully')
@@ -239,7 +302,11 @@ export default function SubcategoryManager({
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-xl font-bold text-gray-900">{CATEGORY_LABELS[category]} Subcategories</h3>
-          <p className="text-sm text-gray-600 mt-1">Manage subcategory cards displayed on the {CATEGORY_LABELS[category].toLowerCase()} page</p>
+          <p className="text-sm text-gray-600 mt-1">
+            {isStickers
+              ? 'Manage subcategory cards displayed on the stickers page'
+              : `The ${categoryLabel} page does not show subcategory cards. Active entries here only add search keywords that lead shoppers from the header search to ${buildCategorySubcategoryPath(category, '')}.`}
+          </p>
         </div>
         <button
           onClick={() => setIsAdding(!isAdding)}
@@ -320,7 +387,7 @@ export default function SubcategoryManager({
                 value={newSubcategory.title}
                 onChange={(e) => setNewSubcategory({ ...newSubcategory, title: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                placeholder="Basic"
+                placeholder={isStickers ? 'Basic' : 'Sunscreen'}
                 required
               />
             </div>
@@ -331,7 +398,7 @@ export default function SubcategoryManager({
                 value={newSubcategory.description}
                 onChange={(e) => setNewSubcategory({ ...newSubcategory, description: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                placeholder="High quality basic stickers"
+                placeholder={isStickers ? 'High quality basic stickers' : 'Short description'}
               />
             </div>
             <div className="md:col-span-2">
@@ -342,7 +409,7 @@ export default function SubcategoryManager({
                   value={newSubcategory.linkUrl}
                   onChange={(e) => setNewSubcategory({ ...newSubcategory, linkUrl: e.target.value })}
                   className="flex-1 px-3 py-2 border border-gray-300 rounded-lg"
-                  placeholder="/stickers/basic"
+                  placeholder={isStickers ? '/stickers/basic' : buildCategorySubcategoryPath(category, '')}
                   required
                 />
                 <button
@@ -361,8 +428,11 @@ export default function SubcategoryManager({
                 </button>
               </div>
               <p className="text-xs text-gray-500 mt-1">
-                URL format: /stickers/[subcategory-slug] (e.g., /stickers/basic)
+                {isStickers
+                  ? 'URL format: /stickers/[subcategory-slug] (e.g., /stickers/basic). Leave blank to generate it from the title.'
+                  : `Leave blank to use ${buildCategorySubcategoryPath(category, '')}. There are no separate subcategory pages.`}
               </p>
+              <SubcategoryLinkHint category={category} title={newSubcategory.title} linkUrl={newSubcategory.linkUrl} siblings={filteredItems} />
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Page Title</label>
@@ -371,9 +441,9 @@ export default function SubcategoryManager({
                 value={newSubcategory.pageTitle}
                 onChange={(e) => setNewSubcategory({ ...newSubcategory, pageTitle: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                placeholder="Basic Stickers (shown on subcategory page)"
+                placeholder={isStickers ? 'Basic Stickers (shown on subcategory page)' : 'Extra search keywords'}
               />
-              <p className="text-xs text-gray-500 mt-1">Title displayed on the subcategory page header</p>
+              <p className="text-xs text-gray-500 mt-1">{isStickers ? 'Title displayed on the subcategory page header' : 'Used only as extra keywords in header search'}</p>
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Page Subtitle</label>
@@ -381,10 +451,10 @@ export default function SubcategoryManager({
                 value={newSubcategory.pageSubtitle}
                 onChange={(e) => setNewSubcategory({ ...newSubcategory, pageSubtitle: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                placeholder="High quality basic stickers. Made with premium materials for long-lasting use."
+                placeholder={isStickers ? 'High quality basic stickers. Made with premium materials for long-lasting use.' : 'Extra search keywords'}
                 rows={2}
               />
-              <p className="text-xs text-gray-500 mt-1">Subtitle/description displayed on the subcategory page header</p>
+              <p className="text-xs text-gray-500 mt-1">{isStickers ? 'Subtitle/description displayed on the subcategory page header' : 'Used only as extra keywords in header search'}</p>
             </div>
           </div>
           <div className="flex gap-2 mt-4">
@@ -443,9 +513,9 @@ export default function SubcategoryManager({
                   {!item.isActive && (
                     <span className="px-2 py-1 text-xs bg-gray-100 text-gray-600 rounded">Inactive</span>
                   )}
-                  {getProductCount(item.title) > 0 && (
+                  {getProductCount(item) > 0 && (
                     <span className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded-full flex items-center gap-1">
-                      <Package className="w-3 h-3" /> {getProductCount(item.title)}
+                      <Package className="w-3 h-3" /> {getProductCount(item)}
                     </span>
                   )}
                 </div>
@@ -557,6 +627,11 @@ export default function SubcategoryManager({
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
                   required
                 />
+                {isStickers && editForm.title.trim() !== (editingSubcategory.title || '').trim() && (
+                  <p className="text-xs text-amber-700 mt-1">
+                    Existing products keep the name &quot;{editingSubcategory.title}&quot;. Check that they still appear on this page after saving.
+                  </p>
+                )}
               </div>
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
@@ -576,6 +651,7 @@ export default function SubcategoryManager({
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
                   required
                 />
+                <SubcategoryLinkHint category={category} title={editForm.title} linkUrl={editForm.linkUrl} siblings={filteredItems} currentId={editingSubcategory.id} />
               </div>
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Page Title</label>
@@ -584,9 +660,9 @@ export default function SubcategoryManager({
                   value={editForm.pageTitle}
                   onChange={(e) => setEditForm({ ...editForm, pageTitle: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                  placeholder="Basic Stickers (shown on subcategory page)"
+                  placeholder={isStickers ? 'Basic Stickers (shown on subcategory page)' : 'Extra search keywords'}
                 />
-                <p className="text-xs text-gray-500 mt-1">Title displayed on the subcategory page header</p>
+                <p className="text-xs text-gray-500 mt-1">{isStickers ? 'Title displayed on the subcategory page header' : 'Used only as extra keywords in header search'}</p>
               </div>
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Page Subtitle</label>
@@ -594,10 +670,10 @@ export default function SubcategoryManager({
                   value={editForm.pageSubtitle}
                   onChange={(e) => setEditForm({ ...editForm, pageSubtitle: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg"
-                  placeholder="High quality basic stickers. Made with premium materials for long-lasting use."
+                  placeholder={isStickers ? 'High quality basic stickers. Made with premium materials for long-lasting use.' : 'Extra search keywords'}
                   rows={2}
                 />
-                <p className="text-xs text-gray-500 mt-1">Subtitle/description displayed on the subcategory page header</p>
+                <p className="text-xs text-gray-500 mt-1">{isStickers ? 'Subtitle/description displayed on the subcategory page header' : 'Used only as extra keywords in header search'}</p>
               </div>
               <div className="md:col-span-2">
                 <label className="flex items-center gap-2">
@@ -673,10 +749,10 @@ export default function SubcategoryManager({
               </div>
               
               {/* 상품 개수 정보 */}
-              {getProductCount(previewSubcategory.title) > 0 && (
+              {getProductCount(previewSubcategory) > 0 && (
                 <div className="mt-4 flex items-center justify-center gap-2 text-sm text-blue-600">
                   <Package className="w-4 h-4" />
-                  <span>{getProductCount(previewSubcategory.title)} products linked to this subcategory</span>
+                  <span>{getProductCount(previewSubcategory)} products linked to this subcategory</span>
                 </div>
               )}
             </div>
@@ -686,7 +762,7 @@ export default function SubcategoryManager({
               <h4 className="text-sm font-semibold text-gray-700 mb-3">Page Header Preview</h4>
               <div className="bg-gray-50 rounded-lg p-6">
                 <h2 className="text-3xl md:text-4xl font-bold text-gray-900 mb-3">
-                  {previewSubcategory.pageTitle || `${previewSubcategory.title} ${CATEGORY_LABELS[category]}`}
+                  {previewSubcategory.pageTitle || defaultSubcategoryPageTitle(category, previewSubcategory.title)}
                 </h2>
                 <p className="text-base text-gray-600">
                   {previewSubcategory.pageSubtitle || previewSubcategory.description}

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Plus, Edit, Trash2, MapPin, Clock, Phone, Mail, X } from 'lucide-react'
 import { useContentStore, PickupLocation } from '@/lib/contentStore'
+import { FIXED_PICKUP_COPY_NOTE } from '@/lib/checkout/checkoutAdminGuards'
 
 const daysOfWeek = [
   { key: 'monday', label: 'Monday' },
@@ -73,6 +74,10 @@ export default function PickupLocationManager() {
           Add Location
         </button>
       </div>
+
+      <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+        {FIXED_PICKUP_COPY_NOTE}
+      </p>
 
       <div className="grid gap-4">
         {pickupLocations.map((location) => (
@@ -286,6 +291,9 @@ function PickupLocationModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+            {FIXED_PICKUP_COPY_NOTE}
+          </p>
           {/* Basic Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-semibold text-gray-900">Basic Information</h3>

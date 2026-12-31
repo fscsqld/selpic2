@@ -57,7 +57,7 @@ describe('storefront first HTML pages', () => {
   })
 
   it('uses current shopping category names and singular review grammar', () => {
-    const benefits = readAppFile('app/benefits/page.tsx')
+    const benefits = readAppFile('app/benefits/BenefitsClient.tsx')
     const checkout = readAppFile('app/checkout/page.tsx')
     const cart = readAppFile('app/cart/page.tsx')
     const productCard = readAppFile('components/ProductCard.tsx')

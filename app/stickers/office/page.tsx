@@ -6,6 +6,7 @@ import Header from '@/components/Header'
 import ProductCard from '@/components/ProductCard'
 import { useMemo, useState, useEffect } from 'react'
 import { sortProductsByCatalogPrice } from '@/lib/storefrontProductSort'
+import { findStickersSubcategoryTitle, productMatchesStickersSubcategorySlug } from '@/lib/stickersSubcategoryHref'
 
 export default function OfficeStickersPage() {
   const { products } = useStore()
@@ -16,15 +17,18 @@ export default function OfficeStickersPage() {
     setIsMounted(true)
   }, [])
   
+  const cmsSubcategoryTitle = (isMounted && contentHydrated ? findStickersSubcategoryTitle(subcategoryItems, 'office') : '')
   const officeStickers = useMemo(
     () =>
       sortProductsByCatalogPrice(
         products.filter(
-          (product) => product.category === 'Stickers' && product.subcategory === 'Office'
+          (product) =>
+            product.category === 'Stickers' &&
+            productMatchesStickersSubcategorySlug(product.subcategory, 'office', cmsSubcategoryTitle)
         ),
         'price-low'
       ),
-    [products]
+    [products, cmsSubcategoryTitle]
   )
 
   // Content Store에서 서브카테고리 정보 가져오기

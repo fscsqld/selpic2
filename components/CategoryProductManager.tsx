@@ -4,6 +4,9 @@ import { useState } from 'react'
 import { useStore, type CustomizationOption } from '@/lib/store'
 import { Plus, Edit, Trash2, Eye, X, CheckCircle, AlertCircle } from 'lucide-react'
 import ProductImageUpload from '@/components/ProductImageUpload'
+import AdminStockStatus from '@/components/admin/AdminStockStatus'
+import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
+import { adminEffectiveInStock, confirmZeroStockForNewProduct, syncCatalogWithNotice } from '@/lib/adminProductForm'
 import ProductDescriptionAiAssist from '@/components/admin/ProductDescriptionAiAssist'
 import { useAdminAuth } from '@/lib/adminAuth'
 import { adminHasPermission } from '@/lib/adminPermissionCheck'
@@ -217,10 +220,18 @@ export default function CategoryProductManager({
       showNotification('error', 'Please select a subcategory for Market S products.')
       return
     }
+
+    const imagePersistErr = catalogImagePersistError(formData.image)
+    if (imagePersistErr) {
+      showNotification('error', imagePersistErr)
+      return
+    }
+    if (!confirmZeroStockForNewProduct(formData, !editingProduct)) return
     
     try {
       const finalFormData = {
         ...formData,
+        inStock: adminEffectiveInStock(formData),
         isHotGoods:
           categoryValue === 'HotGoods'
             ? true
@@ -351,7 +362,9 @@ export default function CategoryProductManager({
     }
     const delta = direction === 'in' ? Math.abs(rawValue) : -Math.abs(rawValue)
     adjustProductStock(productId, delta, 'Manual adjustment', 'manual')
-    showNotification('success', 'Stock updated successfully.')
+    void syncCatalogWithNotice('Stock updated successfully.').then((notice) =>
+      showNotification(notice.type, notice.message)
+    )
     setStockAdjustments(prev => ({
       ...prev,
       [productId]: 0
@@ -362,7 +375,7 @@ export default function CategoryProductManager({
     <div className="space-y-6">
       {/* 알림 */}
       {notification.show && (
-        <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg max-w-sm ${
+        <div className={`fixed top-4 right-4 z-[100] p-4 rounded-lg shadow-lg max-w-sm ${
           notification.type === 'success' 
             ? 'bg-green-500 text-white' 
             : notification.type === 'error'
@@ -402,13 +415,13 @@ export default function CategoryProductManager({
         <div className="bg-white rounded-lg shadow-sm p-6">
           <div className="text-sm font-medium text-gray-500">In Stock</div>
           <div className="text-2xl font-bold text-green-600">
-            {categoryProducts.filter(p => p.inStock).length}
+            {categoryProducts.filter(p => adminEffectiveInStock(p)).length}
           </div>
         </div>
         <div className="bg-white rounded-lg shadow-sm p-6">
           <div className="text-sm font-medium text-gray-500">Out of Stock</div>
           <div className="text-2xl font-bold text-red-600">
-            {categoryProducts.filter(p => !p.inStock).length}
+            {categoryProducts.filter(p => !adminEffectiveInStock(p)).length}
           </div>
         </div>
         <div className="bg-white rounded-lg shadow-sm p-6 space-y-2">
@@ -870,6 +883,7 @@ export default function CategoryProductManager({
                 )}
 
                 {/* Stock status */}
+                <AdminStockStatus product={formData}>
                 <div className="flex items-center">
                   <input
                     type="checkbox"
@@ -882,6 +896,7 @@ export default function CategoryProductManager({
                     In Stock
                   </label>
                 </div>
+                </AdminStockStatus>
 
                 {/* Image upload */}
                 <div className="md:col-span-2">

@@ -11,7 +11,21 @@ import AdminRoute from '@/components/AdminRoute'
 import { useAdminAuth } from '@/lib/adminAuth'
 import { adminHasPermission } from '@/lib/adminPermissionCheck'
 import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
+import AdminStockStatus from '@/components/admin/AdminStockStatus'
+import { fallbackImageAfterEdit, isProductVideoUrl } from '@/lib/productPrimaryImage'
 import {
+  STATIONERY_ESSENTIALS_ADMIN_HINT,
+  adminEffectiveInStock,
+  confirmZeroStockForNewProduct,
+  customizationOptionsAdminNote,
+  derivedStickerGrid,
+  hasNumericStockQuantity,
+  stickerDimsForSizeChange,
+  syncCatalogWithNotice,
+} from '@/lib/adminProductForm'
+import {
+  MIXED_LABELS_STOREFRONT_NAME_MAX,
+  getMixedLabelsNameMaxLength,
   MIXED_LABELS_SUBCATEGORY,
   MIXED_LABELS_ADMIN_SHEET_INTRO,
   MIXED_LABELS_ADMIN_SHEET_RANDOM_NOTE,
@@ -125,6 +139,10 @@ interface ProductFormData {
   setItemCount?: number // SET 상품인 경우 포함된 아이템 개수 (기본값: 3)
   customizationOptions?: CustomizationOption[] // 커스터마이징 옵션
   fallbackImage?: string // 🆕 동영상 로딩 전 표시할 Fallback 이미지
+  stickerWidthMm?: number
+  stickerHeightMm?: number
+  stickerCols?: number
+  stickerRows?: number
   /** 스티커 시트지 수량. 가격은 3장 기준, 기본 3장. 이벤트 시 3장 이상 입력. 관리자 미설정 시 모든 커스텀 네임스티커에 적용. */
   stickerSheetQuantity?: number
   customizationMode?: string
@@ -268,8 +286,15 @@ function AdminProductsPageContent() {
       size: formData.size,
       subcategory: formData.subcategory,
       ...stickerPresetForAdminForm(formData.size || '', formData.subcategory || ''),
+      ...(derivedStickerGrid(formData)
+        ? {
+            stickerWidthMm: formData.stickerWidthMm,
+            stickerHeightMm: formData.stickerHeightMm,
+            ...derivedStickerGrid(formData),
+          }
+        : {}),
     }),
-    [formData.size, formData.subcategory]
+    [formData.size, formData.subcategory, formData.stickerWidthMm, formData.stickerHeightMm]
   )
 
   const categories = [
@@ -740,10 +765,7 @@ function AdminProductsPageContent() {
       ? {
           customizationMode: mixedLabelsFormDefaults().customizationMode,
           mixedSheetTemplateId: resolveMixedSheetTemplateId(formData.mixedSheetTemplateId),
-          mixedLabelsNameMaxLength: Math.max(
-            1,
-            Math.min(20, Number(formData.mixedLabelsNameMaxLength) || 6)
-          ),
+          mixedLabelsNameMaxLength: getMixedLabelsNameMaxLength(formData),
           mixedLabelsNameHint: formData.mixedLabelsNameHint?.trim() || '',
           mixedLabelsSheetBundles: mixedLabelsBundles,
           size: formData.size?.trim() || mixedLabelsFormDefaults().size,
@@ -784,6 +806,8 @@ function AdminProductsPageContent() {
 
     const normalizedFormData: ProductFormData = {
       ...formData,
+      inStock: adminEffectiveInStock(formData),
+      ...(isGridNameLabel ? derivedStickerGrid(formData) || {} : {}),
       ...mixedLabelsPayload,
       ...stickerPackPayload,
       ...limitedEditionPayload,
@@ -835,6 +859,7 @@ function AdminProductsPageContent() {
       showNotification('error', `Fallback image: ${fallbackPersistErr}`)
       return
     }
+    if (!confirmZeroStockForNewProduct(normalizedFormData, !editingProduct)) return
 
     try {
       if (editingProduct) {
@@ -1000,6 +1025,14 @@ function AdminProductsPageContent() {
                   type === 'checkbox' ? (e.target as HTMLInputElement).checked : value
       }
       
+      if (
+        name === 'size' &&
+        prev.category === 'Stickers' &&
+        !isStationeryEssentialsSubcategory(prev.subcategory)
+      ) {
+        Object.assign(newData, stickerDimsForSizeChange(prev, value))
+      }
+
       // 카테고리가 변경되면 서브카테고리 초기화
       if (name === 'category') {
         newData.subcategory = ''
@@ -1210,7 +1243,9 @@ function AdminProductsPageContent() {
     }
     const delta = direction === 'in' ? Math.abs(value) : -Math.abs(value)
     adjustProductStock(productId, delta, 'Manual adjustment', 'manual')
-    showNotification('success', t('admin.products.stockUpdatedSuccess'))
+    void syncCatalogWithNotice(t('admin.products.stockUpdatedSuccess')).then((notice) =>
+      showNotification(notice.type, notice.message)
+    )
     setStockAdjustments(prev => ({
       ...prev,
       [productId]: 0
@@ -1247,31 +1282,9 @@ function AdminProductsPageContent() {
       })
       setSelectedProducts(new Set())
       setShowBulkActions(false)
-      showNotification('success', t('admin.products.bulkDeleteSuccess').replace('{count}', deletedNames.length.toString()))
-    }
-  }
-
-  // 일괄 재고 상태 변경
-  const handleBulkStockChange = (inStock: boolean) => {
-    if (!canWriteProducts) {
-      denyProductWrite()
-      return
-    }
-    if (selectedProducts.size === 0) return
-    
-    const action = inStock ? t('admin.products.inStockAction') : t('admin.products.outOfStockAction')
-    if (confirm(t('admin.products.confirmStockChange').replace('{count}', selectedProducts.size.toString()).replace('{action}', action))) {
-      let updatedCount = 0
-      selectedProducts.forEach(productId => {
-        const product = products.find(p => p.id === productId)
-        if (product) {
-          updateProduct({ ...product, inStock })
-          updatedCount++
-        }
-      })
-      setSelectedProducts(new Set())
-      setShowBulkActions(false)
-      showNotification('success', t('admin.products.stockStatusChanged').replace('{count}', updatedCount.toString()))
+      void syncCatalogWithNotice(
+        t('admin.products.bulkDeleteSuccess').replace('{count}', deletedNames.length.toString())
+      ).then((notice) => showNotification(notice.type, notice.message))
     }
   }
 
@@ -1350,20 +1363,9 @@ function AdminProductsPageContent() {
               <span className="text-sm text-gray-600">
                 {selectedProducts.size}{t('admin.products.selectedItems')}
               </span>
-              <button
-                onClick={() => handleBulkStockChange(true)}
-                disabled={!canWriteProducts}
-                className="inline-flex items-center px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors duration-200 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {t('admin.products.changeToInStock')}
-              </button>
-              <button
-                onClick={() => handleBulkStockChange(false)}
-                disabled={!canWriteProducts}
-                className="inline-flex items-center px-3 py-2 bg-yellow-600 text-white rounded-lg hover:bg-yellow-700 transition-colors duration-200 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {t('admin.products.changeToOutOfStock')}
-              </button>
+              <span className="text-xs text-gray-500">
+                Stock status follows quantity. Use + / – on each row.
+              </span>
               <button
                 onClick={handleBulkDelete}
                 disabled={!canWriteProducts}
@@ -1650,6 +1652,18 @@ function AdminProductsPageContent() {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex flex-col">
+                        {hasNumericStockQuantity(product) ? (
+                        <span
+                          className={`inline-flex px-3 py-1 text-xs font-semibold rounded-full ${
+                            adminEffectiveInStock(product)
+                              ? 'bg-green-100 text-green-800'
+                              : 'bg-red-100 text-red-800'
+                          }`}
+                          title="Controlled by stock quantity. 0 shows as out of stock."
+                        >
+                          {adminEffectiveInStock(product) ? t('admin.products.inStock') : t('admin.products.outOfStock')}
+                        </span>
+                        ) : (
                         <button
                           onClick={() => updateProduct({ ...product, inStock: !product.inStock })}
                           className={`inline-flex px-3 py-1 text-xs font-semibold rounded-full transition-colors ${
@@ -1661,6 +1675,7 @@ function AdminProductsPageContent() {
                         >
                           {product.inStock ? t('admin.products.inStock') : t('admin.products.outOfStock')}
                         </button>
+                        )}
                         <span className="text-xs text-gray-600 mt-1">
                           Qty: {(product as any).stockQuantity ?? 0}
                           {(product as any).incomingStock ? ` (+${(product as any).incomingStock} incoming)` : ''}
@@ -2256,12 +2271,15 @@ function AdminProductsPageContent() {
                          <input
                            type="number"
                            name="mixedLabelsNameMaxLength"
-                           value={formData.mixedLabelsNameMaxLength ?? 6}
+                           value={Math.min(MIXED_LABELS_STOREFRONT_NAME_MAX, formData.mixedLabelsNameMaxLength ?? 6)}
                            onChange={handleInputChange}
                            min={1}
-                           max={20}
+                           max={MIXED_LABELS_STOREFRONT_NAME_MAX}
                            className="w-full px-3 py-2 border border-amber-200 rounded-lg focus:ring-2 focus:ring-amber-500 bg-white"
                          />
+                         <p className="mt-1 text-xs text-amber-800">
+                           1 to {MIXED_LABELS_STOREFRONT_NAME_MAX} characters.
+                         </p>
                        </div>
                      </div>
                      <MixedLabelsSheetBundlesEditor
@@ -2375,6 +2393,7 @@ function AdminProductsPageContent() {
                 )}
 
                 {/* {t('admin.products.stockStatus')} */}
+                <AdminStockStatus product={formData}>
                 <div className="flex items-center">
                   <input
                     type="checkbox"
@@ -2387,6 +2406,7 @@ function AdminProductsPageContent() {
                     {t('admin.products.inStock')}
                   </label>
                 </div>
+                </AdminStockStatus>
 
                 {/* 이미지 업로드 */}
                 <div className="md:col-span-2">
@@ -2409,14 +2429,19 @@ function AdminProductsPageContent() {
                   />
                 </div>
 
-                {/* Fallback Image — video poster. Market S SKUs are still photos. */}
-                {formData.category !== 'HotGoods' && (
+                {/* Fallback Image — video poster. Shown for video media or when a value is already stored. */}
+                {formData.category !== 'HotGoods' &&
+                  (isProductVideoUrl(formData.image) || !!formData.fallbackImage || !!editingProduct?.fallbackImage) && (
                 <div className="md:col-span-2">
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     {t('admin.products.fallbackImageLabel')}
                   </label>
                   <p className="text-xs text-gray-500 mb-2">
-                    {t('admin.products.fallbackImageHelp')}
+                    {editingProduct && fallbackImageAfterEdit(editingProduct, formData) !== (formData.fallbackImage ?? undefined)
+                      ? 'This fallback image will be removed when you save, so customers see the new main image.'
+                      : isProductVideoUrl(formData.image)
+                        ? t('admin.products.fallbackImageHelp')
+                        : 'While this is set, customers see it in place of the main image. Replacing the main image with a new photo removes it.'}
                   </p>
                   <MediaUpload
                     type="image"
@@ -2557,6 +2582,25 @@ function AdminProductsPageContent() {
                         )}
                       </select>
                     )}
+                    {isGridNameLabelStickerProduct && formData.size === 'Custom' && (
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        {([['stickerWidthMm', 'Width (mm)'], ['stickerHeightMm', 'Height (mm)']] as const).map(([field, label]) => (
+                          <label key={field} className="block text-xs text-gray-500">
+                            {label}
+                            <input
+                              type="number"
+                              min={1}
+                              value={formData[field] || ''}
+                              onChange={(e) => {
+                                const mm = parseFloat(e.target.value) || undefined
+                                setFormData((prev) => ({ ...prev, [field]: mm }))
+                              }}
+                              className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm text-gray-900"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   )
                 )}
@@ -2587,6 +2631,7 @@ function AdminProductsPageContent() {
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-2">
                       {t('admin.products.materialLabel')}
+                      {formData.category === 'Stickers' && ' (admin only, not shown to customers)'}
                     </label>
                     <select
                       name="material"
@@ -2693,8 +2738,7 @@ function AdminProductsPageContent() {
 
                 {formData.category === 'Stickers' && isStationeryEssentialsProduct && (
                   <div className="md:col-span-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-                    Stationery Essentials selected: name-sticker sheet quantity is hidden.  
-                    Use <strong>Customization Options</strong> with type <strong>image</strong> to collect customer file uploads.
+                    {STATIONERY_ESSENTIALS_ADMIN_HINT}
                   </div>
                 )}
 
@@ -3095,7 +3139,7 @@ function AdminProductsPageContent() {
                 <div className="md:col-span-2">
                   <div className="flex items-center justify-between mb-3">
                     <label className="block text-sm font-medium text-gray-700">
-                      {t('admin.products.customizationOptionsTitle')}
+                      Customization Options (not shown to customers)
                     </label>
                     <button
                       type="button"
@@ -3106,6 +3150,9 @@ function AdminProductsPageContent() {
                       <span>{t('admin.products.addOption')}</span>
                     </button>
                   </div>
+                  <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                    {customizationOptionsAdminNote(formData.category)}
+                  </p>
                   
                   {formData.customizationOptions && formData.customizationOptions.length > 0 ? (
                     <div className="space-y-3 border border-gray-200 rounded-lg p-4 bg-gray-50">
@@ -3157,7 +3204,7 @@ function AdminProductsPageContent() {
                                 {option.type === 'text' && 'Free text or add a list of choices'}
                                 {option.type === 'color' && 'Add a list of color choices'}
                                 {option.type === 'size' && 'Add a list of size choices'}
-                                {option.type === 'image' && 'Customers can upload an image for this option'}
+                                {option.type === 'image' && 'Image upload option (not shown to customers)'}
                               </p>
                             </div>
                             
@@ -3251,7 +3298,7 @@ function AdminProductsPageContent() {
                                 <div className="space-y-2">
                                   <p className="text-xs text-gray-500 mb-2">
                                     {option.type === 'text' 
-                                      ? 'If you add no choices, customers can enter any text.'
+                                      ? 'No choices means free text.'
                                       : 'Add one or more allowed values.'}
                                   </p>
                                   <div className="flex space-x-2">

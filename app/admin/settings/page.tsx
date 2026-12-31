@@ -21,6 +21,7 @@ import { useAdminPasswordPolicy } from '@/lib/adminPasswordPolicy'
 import { adminHasSystemAdminAccess } from '@/lib/adminPermissionCheck'
 import { useAdminIPControl } from '@/lib/adminIPControl'
 import { useAdminNotifications } from '@/lib/adminNotifications'
+import { ADMIN_UNSUPPORTED_CONTROLS } from '@/lib/adminUnsupportedControls'
 import { useUserAuth } from '@/lib/userAuth'
 import { useSalesGoals } from '@/lib/salesGoals'
 import { 
@@ -1662,9 +1663,12 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
 
                   {canAccessSystemSettings && (
                     <>
+                  <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-3 py-2">
+                    Currency, date format and timezone only change how values are displayed on some admin screens in this browser. The storefront and checkout always use AUD.
+                  </p>
                   {/* Currency Settings */}
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Currency</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Currency (admin display only)</label>
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value as Currency)}
@@ -1685,7 +1689,7 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
 
                   {/* Date Format Settings */}
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Date Format</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Date Format (admin display only)</label>
                     <select
                       value={dateFormat}
                       onChange={(e) => setDateFormat(e.target.value as DateFormat)}
@@ -1704,7 +1708,7 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
 
                   {/* Timezone Settings */}
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Timezone</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">Timezone (admin display only)</label>
                     <select
                       value={timezone}
                       onChange={(e) => setTimezone(e.target.value as Timezone)}
@@ -1731,7 +1735,7 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
 
                   {!canAccessSystemSettings && (
                     <p className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-md px-3 py-2">
-                      Store currency, date format, and timezone are managed under System Management (super admin).
+                      Admin display currency, date format, and timezone are managed under System Management (super admin).
                     </p>
                   )}
 
@@ -2066,6 +2070,12 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
                     </div>
                   )}
                   
+                  {!ADMIN_UNSUPPORTED_CONTROLS.emailNotificationPrefs && (
+                    <p className="text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-md px-3 py-2">
+                      Order and enquiry alert emails are always sent to the store&apos;s admin notification address. Individual email preferences are not available.
+                    </p>
+                  )}
+                  {ADMIN_UNSUPPORTED_CONTROLS.emailNotificationPrefs && (<>
                   <div>
                     <h4 className="text-md font-medium text-gray-900 mb-3">{t('admin.settings.notifications.emailNotifications')}</h4>
                     <p className="text-xs text-gray-500 mb-4">
@@ -2127,6 +2137,7 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
                       Each administrator can configure their own notification preferences.
                     </p>
                   </div>
+                  </>)}
                 </div>
               </div>
             )}
@@ -2147,7 +2158,7 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
                       Watermark Image
                     </h4>
                     <p className="text-xs text-gray-500 mb-4">
-                      Upload a watermark image that will be applied to all images during upload. Recommended: PNG with transparent background.
+                      Upload a watermark image for use in Image Management. It is applied only to images where you tick &quot;Apply Watermark&quot; during upload. These settings are saved in this browser only. Recommended: PNG with transparent background.
                     </p>
                     
                     <div className="space-y-4">
@@ -2162,7 +2173,7 @@ System Status: ${totalSize > 5 * 1024 * 1024 ? '⚠️ Warning: High storage usa
                             <div className="flex-1">
                               <p className="text-sm font-medium text-gray-900 mb-1">Current Watermark</p>
                               <p className="text-xs text-gray-500 mb-3">
-                                This watermark will be applied to images when "Apply Watermark" is checked in EditStage.
+                                This watermark will be applied to images when "Apply Watermark" is checked while uploading in Image Management.
                               </p>
                               <button
                                 onClick={() => {

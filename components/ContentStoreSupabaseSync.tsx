@@ -1,7 +1,17 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
-import { fetchSiteConfigValue, flushPendingSiteConfigState } from '@/lib/siteConfigClient'
+import {
+  SITE_CONFIG_CONFLICT_EVENT,
+  applyRemoteSiteConfig,
+  fetchSiteConfigSnapshot,
+  flushPendingSiteConfigState,
+  getSiteConfigBaseVersion,
+  getSiteConfigWriteGeneration,
+  hasLoadedRemoteSiteConfig,
+  hasPendingSiteConfigWrite,
+} from '@/lib/siteConfigClient'
+import { isSameSiteConfigVersion, isStaleSiteConfigVersion } from '@/lib/siteConfigVersion'
 import { createSupabaseBrowserClient } from '@/lib/supabase/browser'
 import {
   mergeRemoteSiteConfigForStoreApply,
@@ -67,12 +77,40 @@ export default function ContentStoreSupabaseSync() {
       }
     }
 
-    const applyRemoteIfChanged = async (): Promise<boolean> => {
+    let disposed = false
+    const isAdminPath = () => {
+      const path = window.location.pathname
+      return path === '/admin' || path.startsWith('/admin/')
+    }
+
+    const applyRemoteIfChanged = async (afterConflict = false): Promise<boolean> => {
       if (isBrowserLikelyOffline()) return false
-      const remote = await fetchSiteConfigValue()
-      if (!remote) return false
+      // An unsaved edit in this tab wins over a background refresh.
+      if (!afterConflict && hasLoadedRemoteSiteConfig() && hasPendingSiteConfigWrite()) {
+        remoteMergeSucceeded.current = true
+        return true
+      }
+      const generation = getSiteConfigWriteGeneration()
+      const snapshot = await fetchSiteConfigSnapshot({ forceRefresh: afterConflict || isAdminPath() })
+      if (!snapshot) return false
+      if (disposed) return true
+      if (hasLoadedRemoteSiteConfig()) {
+        const base = getSiteConfigBaseVersion()
+        const superseded =
+          hasPendingSiteConfigWrite() ||
+          generation !== getSiteConfigWriteGeneration() ||
+          isStaleSiteConfigVersion(snapshot.updatedAt, base) ||
+          // Same version on admin: keep local state (own save, or an edit whose save failed).
+          (isAdminPath() && !afterConflict && isSameSiteConfigVersion(snapshot.updatedAt, base))
+        if (superseded && !(afterConflict && !hasPendingSiteConfigWrite())) {
+          remoteMergeSucceeded.current = true
+          setSynced(true)
+          return true
+        }
+      }
+      const remote = snapshot.value
       const signature = JSON.stringify(remote)
-      if (signature === lastRemoteSignature.current) {
+      if (!afterConflict && signature === lastRemoteSignature.current && isSameSiteConfigVersion(snapshot.updatedAt, getSiteConfigBaseVersion())) {
         setSynced(true)
         if (typeof window !== 'undefined' && deployVersion) {
           try {
@@ -91,8 +129,12 @@ export default function ContentStoreSupabaseSync() {
       // Supabase is canonical (private/incognito: no localStorage — must not keep bundle defaults over remote arrays).
       const merged = mergeRemoteSiteConfigForStoreApply(remote as Record<string, unknown>, current)
       normalizeRehydratedContentStoreState(merged)
-      useContentStore.setState(merged)
+      applyRemoteSiteConfig(snapshot.updatedAt, () => {
+        useContentStore.setState(merged)
+        return partializedSiteConfigForPersist(useContentStore.getState())
+      })
       remoteMergeSucceeded.current = true
+      markSiteConfigRemoteFetchSettled(true, remote)
       setSynced(true)
       try {
         // Ensure local browser cache cannot keep stale CMS values after remote sync.
@@ -161,6 +203,11 @@ export default function ContentStoreSupabaseSync() {
     }
     window.addEventListener('online', onOnline)
 
+    const onConflict = () => {
+      void applyRemoteIfChanged(true)
+    }
+    window.addEventListener(SITE_CONFIG_CONFLICT_EVENT, onConflict)
+
     /** Must allow ~2× slow `/api/site-config/public` attempts (see siteConfigClient fetch timeout). */
     const INITIAL_FETCH_BUDGET_MS = 45_000
 
@@ -184,6 +231,7 @@ export default function ContentStoreSupabaseSync() {
       } finally {
         // Never upsert bundle defaults over Supabase when the remote row was never read (mobile/offline).
         markSiteConfigRemoteFetchSettled(remoteMergeSucceeded.current)
+        if (disposed) return
         // Keep local/deployed tabs converged when realtime misses (flaky Wi‑Fi / Safari).
         pollTimer = setInterval(() => {
           if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
@@ -240,6 +288,9 @@ export default function ContentStoreSupabaseSync() {
     })()
 
     return () => {
+      disposed = true
+      ran.current = false
+      window.removeEventListener(SITE_CONFIG_CONFLICT_EVENT, onConflict)
       if (pollTimer) clearInterval(pollTimer)
       if (realtimeTimer) clearTimeout(realtimeTimer)
       if (realtimeChannel) {

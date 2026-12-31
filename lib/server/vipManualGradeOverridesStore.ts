@@ -9,7 +9,10 @@ import {
   type VipManualGradeOverridesSnapshot,
 } from '@/lib/vipManualGradeOverride'
 
-async function readSnapshot(): Promise<VipManualGradeOverridesSnapshot> {
+const READ_ERROR = 'Could not read VIP grade overrides. Nothing was changed. Please try again.'
+
+/** Returns null when the stored overrides could not be read. */
+async function readSnapshotOrNull(): Promise<VipManualGradeOverridesSnapshot | null> {
   const empty: VipManualGradeOverridesSnapshot = { updatedAt: '', byEmail: {} }
   if (!isSupabaseConfigured()) return empty
   try {
@@ -19,11 +22,26 @@ async function readSnapshot(): Promise<VipManualGradeOverridesSnapshot> {
       .select('value')
       .eq('config_key', VIP_MANUAL_GRADE_OVERRIDES_CONFIG_KEY)
       .maybeSingle()
-    if (error || !data) return empty
+    if (error) return null
+    if (!data) return empty
     return parseVipManualGradeOverridesValue(data.value)
   } catch {
-    return empty
+    return null
   }
+}
+
+/** Checkout lookup stays lenient so a read error never blocks payment. */
+async function readSnapshot(): Promise<VipManualGradeOverridesSnapshot> {
+  return (await readSnapshotOrNull()) || { updatedAt: '', byEmail: {} }
+}
+
+export async function listVipManualGradeOverrides(): Promise<
+  { ok: true; overrides: VipManualGradeOverride[] } | { ok: false; error: string }
+> {
+  if (!isSupabaseConfigured()) return { ok: false, error: 'VIP grade overrides are unavailable.' }
+  const snap = await readSnapshotOrNull()
+  if (!snap) return { ok: false, error: 'Could not read VIP grade overrides.' }
+  return { ok: true, overrides: Object.values(snap.byEmail) }
 }
 
 async function writeSnapshot(snapshot: VipManualGradeOverridesSnapshot): Promise<boolean> {
@@ -64,7 +82,8 @@ export async function upsertVipManualGradeOverride(args: {
   if (!Number.isFinite(args.gradeCode) || args.gradeCode < 0 || args.gradeCode > 4) {
     return { ok: false, error: 'gradeCode must be 0–4.' }
   }
-  const snap = await readSnapshot()
+  const snap = await readSnapshotOrNull()
+  if (!snap) return { ok: false, error: READ_ERROR }
   const override: VipManualGradeOverride = {
     email,
     gradeCode: Math.floor(args.gradeCode),
@@ -82,7 +101,8 @@ export async function clearVipManualGradeOverride(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const key = normalizeVipOverrideEmail(email)
   if (!key) return { ok: false, error: 'Email is required.' }
-  const snap = await readSnapshot()
+  const snap = await readSnapshotOrNull()
+  if (!snap) return { ok: false, error: READ_ERROR }
   if (!snap.byEmail[key]) return { ok: true }
   delete snap.byEmail[key]
   const ok = await writeSnapshot(snap)

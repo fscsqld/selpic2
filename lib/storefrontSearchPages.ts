@@ -295,6 +295,7 @@ export function buildStorefrontSearchPages(input: {
   // Active sidebar link rows (extra nav destinations)
   for (const item of input.sidebarMenuItems || []) {
     if (!item.isActive || item.type !== 'link') continue
+    if (/^https?:\/\//i.test((item.url || '').trim())) continue
     const href = normalizePublicHref(item.url || '')
     if (!href || !isAllowedHref(href)) continue
     add({

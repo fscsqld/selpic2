@@ -4,6 +4,9 @@ import { useState } from 'react'
 import { useStore } from '@/lib/store'
 import { Plus, Edit, Trash2, Eye, X, CheckCircle, AlertCircle } from 'lucide-react'
 import ProductImageUpload from '@/components/ProductImageUpload'
+import AdminStockStatus from '@/components/admin/AdminStockStatus'
+import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
+import { adminEffectiveInStock, confirmZeroStockForNewProduct, syncCatalogWithNotice } from '@/lib/adminProductForm'
 import ProductDescriptionAiAssist from '@/components/admin/ProductDescriptionAiAssist'
 import ProductImageryAiAssist from '@/components/admin/ProductImageryAiAssist'
 import { useAdminAuth } from '@/lib/adminAuth'
@@ -223,12 +226,20 @@ export default function PhoneCaseManager() {
       showNotification('error', 'Please enter a model.')
       return
     }
+
+    const imagePersistErr = catalogImagePersistError(formData.image)
+    if (imagePersistErr) {
+      showNotification('error', imagePersistErr)
+      return
+    }
+    if (!confirmZeroStockForNewProduct(formData, !editingProduct)) return
     
     try {
       if (editingProduct) {
         // 상품 수정
         const updatedProduct = {
           ...formData,
+          inStock: adminEffectiveInStock(formData),
           customizationOptions: (editingProduct as any).customizationOptions || [],
           updatedAt: new Date().toISOString()
         }
@@ -237,6 +248,7 @@ export default function PhoneCaseManager() {
         // 새 상품 추가
         const newProduct = {
           ...formData,
+          inStock: adminEffectiveInStock(formData),
           id: Date.now().toString(),
           customizationOptions: [],
           updatedAt: new Date().toISOString()
@@ -318,7 +330,9 @@ export default function PhoneCaseManager() {
     }
     const delta = direction === 'in' ? Math.abs(value) : -Math.abs(value)
     adjustProductStock(productId, delta, 'Manual adjustment', 'manual')
-    showNotification('success', 'Stock updated successfully.')
+    void syncCatalogWithNotice('Stock updated successfully.').then((notice) =>
+      showNotification(notice.type, notice.message)
+    )
     setStockAdjustments(prev => ({
       ...prev,
       [productId]: 0
@@ -329,7 +343,7 @@ export default function PhoneCaseManager() {
     <div className="space-y-6">
       {/* 알림 */}
       {notification.show && (
-        <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg max-w-sm ${
+        <div className={`fixed top-4 right-4 z-[100] p-4 rounded-lg shadow-lg max-w-sm ${
           notification.type === 'success' 
             ? 'bg-green-500 text-white' 
             : notification.type === 'error'
@@ -398,13 +412,13 @@ export default function PhoneCaseManager() {
         <div className="bg-white rounded-lg shadow-sm p-6">
           <div className="text-sm font-medium text-gray-500">In Stock</div>
           <div className="text-2xl font-bold text-green-600">
-            {filteredProducts.filter(p => p.inStock).length}
+            {filteredProducts.filter(p => adminEffectiveInStock(p)).length}
           </div>
         </div>
         <div className="bg-white rounded-lg shadow-sm p-6">
           <div className="text-sm font-medium text-gray-500">Out of Stock</div>
           <div className="text-2xl font-bold text-red-600">
-            {filteredProducts.filter(p => !p.inStock).length}
+            {filteredProducts.filter(p => !adminEffectiveInStock(p)).length}
           </div>
         </div>
         <div className="bg-white rounded-lg shadow-sm p-6">
@@ -476,11 +490,11 @@ export default function PhoneCaseManager() {
                         </span>
                       )}
                       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded ${
-                        product.inStock 
+                        adminEffectiveInStock(product)
                           ? 'bg-green-100 text-green-800' 
                           : 'bg-red-100 text-red-800'
                       }`}>
-                        {product.inStock ? 'In Stock' : 'Out of Stock'}
+                        {adminEffectiveInStock(product) ? 'In Stock' : 'Out of Stock'}
                       </span>
                       <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded ${
                         ((product as any).stockQuantity ?? 0) <= ((product as any).safetyStock ?? 0)
@@ -732,6 +746,7 @@ export default function PhoneCaseManager() {
                 </div>
 
                 {/* Stock status */}
+                <AdminStockStatus product={formData}>
                 <div className="flex items-center">
                   <input
                     type="checkbox"
@@ -744,6 +759,7 @@ export default function PhoneCaseManager() {
                     In Stock
                   </label>
                 </div>
+                </AdminStockStatus>
 
                 {/* 이미지 업로드 */}
                 <div className="md:col-span-2">

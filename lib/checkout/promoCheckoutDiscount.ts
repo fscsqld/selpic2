@@ -3,6 +3,8 @@
  * Category / product restricted codes discount eligible merchandise lines only.
  */
 
+import { resolveWindowEnd, resolveWindowStart } from '@/lib/checkout/brisbaneDateWindow'
+
 export type PromoCodeLike = {
   code: string
   isActive?: boolean
@@ -42,6 +44,36 @@ export function findPromoByCode(promos: PromoCodeLike[], codeString: string): Pr
   const needle = codeString.trim().toUpperCase()
   if (!needle) return undefined
   return promos.find((p) => String(p.code || '').toUpperCase() === needle)
+}
+
+export function normalizePromoUsageKey(code: unknown): string {
+  return String(code || '').trim().toUpperCase()
+}
+
+/** Uses per promo code across non-cancelled ledger orders. */
+export function countPromoUsageByCode(
+  orders: Array<{ promoCode?: string | null; status?: string | null } | null | undefined>
+): Record<string, number> {
+  // Keys are uppercased, so they cannot collide with Object.prototype members.
+  const counts: Record<string, number> = {}
+  for (const order of orders) {
+    const key = normalizePromoUsageKey(order?.promoCode)
+    if (!key || order?.status === 'cancelled') continue
+    counts[key] = (counts[key] || 0) + 1
+  }
+  return counts
+}
+
+/** The stored counter is rarely updated, so the ledger count wins when it is higher. */
+export function effectivePromoUsageCount(
+  promo: Pick<PromoCodeLike, 'code' | 'usageCount'>,
+  ledgerCounts: Record<string, number> | null | undefined
+): number {
+  const stored = Number(promo.usageCount) || 0
+  const key = normalizePromoUsageKey(promo.code)
+  const ledger =
+    ledgerCounts && Object.prototype.hasOwnProperty.call(ledgerCounts, key) ? Number(ledgerCounts[key]) || 0 : 0
+  return Math.max(stored, ledger)
 }
 
 export function normalizePromoCategory(raw?: string, isHotGoods?: boolean): string {
@@ -122,10 +154,10 @@ export function validatePromoCodeForCheckout(
 ): { valid: true; promo: PromoCodeLike } | { valid: false; error: string } {
   if (!promo) return { valid: false, error: 'Promo code not found' }
   if (!promoIsCurrentlyActive(promo, now)) return { valid: false, error: 'Promo code is not active' }
-  if (promo.startDate && new Date(promo.startDate) > now) {
+  if (promo.startDate && resolveWindowStart(promo.startDate) > now) {
     return { valid: false, error: 'Promo code has not started yet' }
   }
-  if (promo.endDate && new Date(promo.endDate) < now) {
+  if (promo.endDate && resolveWindowEnd(promo.endDate) < now) {
     return { valid: false, error: 'Promo code has expired' }
   }
   if (promo.usageLimit != null && (promo.usageCount || 0) >= promo.usageLimit) {

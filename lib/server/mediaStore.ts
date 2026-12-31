@@ -42,7 +42,8 @@ function getSupabaseMediaClient(): { client: SupabaseClient; source: 'service' |
   return null
 }
 
-export async function readMediaSnapshot(): Promise<MediaSnapshot> {
+/** `strict` throws on a database error instead of falling back to a possibly stale file. */
+export async function readMediaSnapshot(opts?: { strict?: boolean }): Promise<MediaSnapshot> {
   const supabase = getSupabaseMediaClient()
   if (supabase) {
     try {
@@ -78,9 +79,11 @@ export async function readMediaSnapshot(): Promise<MediaSnapshot> {
         }
       } else if (error) {
         console.warn(`[mediaStore] read storefront_media failed via ${supabase.source}:`, error.message || error)
+        if (opts?.strict) throw new Error('Media snapshot read failed')
       }
     } catch (e) {
       console.warn('[mediaStore] readMediaSnapshot supabase exception:', e)
+      if (opts?.strict) throw e
       // fall through to file fallback
     }
   }

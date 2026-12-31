@@ -266,6 +266,11 @@ export default function MarketSAuthorisedBrandsManager() {
                   }}
                   onRemove={() => setForm((f) => ({ ...f, logoUrl: '' }))}
                 />
+                {form.logoUrl.startsWith('indexeddb:') && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    This logo is stored only in one browser and is not shown to customers. Upload it again.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Link URL (optional)</label>

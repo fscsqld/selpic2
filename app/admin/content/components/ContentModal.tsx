@@ -1,9 +1,15 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { X, Save, Image as ImageIcon, Video, Type, Link, MousePointer } from 'lucide-react'
+import { X, Save } from 'lucide-react'
 import { ContentItem } from '@/lib/contentStore'
 import MediaUpload from '@/components/MediaUpload'
+import {
+  cmsContentFieldShape,
+  cmsContentRemovalEffect,
+  normalizeCmsContentOrder,
+  resolveCmsContentTitle,
+} from '@/lib/cmsContentFields'
 
 interface ContentModalProps {
   isOpen: boolean
@@ -11,81 +17,78 @@ interface ContentModalProps {
   onSave: (data: ContentItem) => void
   content?: ContentItem | null
   section: string
+  /** Known fields that can still be added to this section. */
+  availableTitles?: string[]
+  defaultOrder?: number
 }
 
-function normalizeOrder(order: unknown): number {
-  const n = typeof order === 'number' ? order : Number(order)
-  return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1
-}
+const inputClass =
+  'w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500'
 
-export default function ContentModal({ isOpen, onClose, onSave, content, section }: ContentModalProps) {
-  const [formData, setFormData] = useState<Partial<ContentItem>>({
-    type: 'text',
-    section: section as any,
-    title: '',
-    content: '',
-    mediaUrl: '',
-    linkUrl: '',
-    order: 1,
-    isActive: true,
-    buttonStyle: 'primary',
-    target: '_self',
-    categoryType: 'stickers',
-    gradientFrom: '#3B82F6',
-    gradientTo: '#8B5CF6',
-    emoji: '🏷️'
-  })
+export default function ContentModal({
+  isOpen,
+  onClose,
+  onSave,
+  content,
+  section,
+  availableTitles = [],
+  defaultOrder = 1,
+}: ContentModalProps) {
+  const [formData, setFormData] = useState<Partial<ContentItem>>(() =>
+    content
+      ? { ...content }
+      : { section: section as ContentItem['section'], title: '', content: '', linkUrl: '', isActive: true }
+  )
+  const [orderInput, setOrderInput] = useState(() => String(content ? content.order ?? 1 : defaultOrder))
 
   useEffect(() => {
     if (content) {
-      setFormData({
-        ...content,
-        order: normalizeOrder(content.order),
-      })
-    } else {
-      setFormData({
-        type: 'text',
-        section: section as any,
-        title: '',
-        content: '',
-        mediaUrl: '',
-        linkUrl: '',
-        order: 1,
-        isActive: true,
-        buttonStyle: 'primary',
-        target: '_self',
-        categoryType: 'stickers',
-        gradientFrom: '#3B82F6',
-        gradientTo: '#8B5CF6',
-        emoji: '🏷️'
-      })
+      setFormData({ ...content })
+      setOrderInput(String(content.order ?? 1))
     }
-  }, [content, section])
+  }, [content])
+
+  const rowSection = formData.section || section
+  const title = formData.title || ''
+  const shape = cmsContentFieldShape(rowSection, title)
+  const isActive = formData.isActive ?? true
+  const removalEffect = cmsContentRemovalEffect(rowSection, title, 'deactivate')
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    
-    if (!formData.title || !formData.content) {
-      alert('Please enter title and content.')
+
+    if (!title) {
+      alert('Please choose a field.')
+      return
+    }
+    if (shape.showContent && !shape.allowEmpty && !formData.content?.trim()) {
+      alert(`Please enter ${shape.contentLabel}.`)
+      return
+    }
+    if (!content && shape.showLink && !shape.showMedia && !shape.allowEmpty && !formData.linkUrl?.trim()) {
+      alert(`Please enter ${shape.linkLabel}.`)
       return
     }
 
+    // About links are only read from rows of type "link".
+    const type = !content
+      ? shape.type
+      : rowSection === 'about' && shape.type === 'link' && resolveCmsContentTitle(rowSection, title)
+        ? 'link'
+        : formData.type || 'text'
+
+    // Spread the stored row so hidden fields keep their values.
     const contentData: ContentItem = {
+      ...(content || {}),
       id: content?.id || `content-${Date.now()}`,
-      type: formData.type || 'text',
-      section: formData.section || section as any,
-      title: formData.title,
-      content: formData.content,
+      type,
+      section: rowSection as ContentItem['section'],
+      title,
+      content: formData.content || (!content && !shape.showContent && !shape.showMedia ? title : ''),
       mediaUrl: formData.mediaUrl,
       linkUrl: formData.linkUrl,
-      order: normalizeOrder(formData.order),
-      isActive: formData.isActive ?? true,
-      buttonStyle: formData.buttonStyle,
-      target: formData.target,
-      categoryType: formData.categoryType,
-      gradientFrom: formData.gradientFrom,
-      gradientTo: formData.gradientTo,
-      emoji: formData.emoji,
+      order: normalizeCmsContentOrder(orderInput, content?.order ?? defaultOrder),
+      isActive,
       createdAt: content?.createdAt || new Date(),
       updatedAt: new Date()
     }
@@ -119,238 +122,144 @@ export default function ContentModal({ isOpen, onClose, onSave, content, section
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Basic Information */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Content Type
-              </label>
-              <select
-                value={formData.type}
-                onChange={(e) => handleInputChange('type', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="text">Text</option>
-                <option value="image">Image</option>
-                <option value="video">Video</option>
-                <option value="link">Link</option>
-                <option value="button">Button</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Order
-              </label>
-              <input
-                type="number"
-                value={
-                  formData.order != null && Number.isFinite(Number(formData.order))
-                    ? formData.order
-                    : ''
-                }
-                onChange={(e) => {
-                  const raw = e.target.value
-                  if (raw === '') {
-                    handleInputChange('order', 1)
-                    return
-                  }
-                  const n = parseInt(raw, 10)
-                  handleInputChange('order', Number.isFinite(n) ? n : 1)
-                }}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                min="1"
-              />
-            </div>
-          </div>
-
-          {/* Title and Content */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
-              Title *
+              Field *
             </label>
-            <input
-              type="text"
-              value={formData.title}
-              onChange={(e) => handleInputChange('title', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder="Enter content title"
-              required
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              Content *
-            </label>
-            <textarea
-              value={formData.content}
-              onChange={(e) => handleInputChange('content', e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              rows={3}
-              placeholder="Enter content"
-              required
-            />
-          </div>
-
-          {/* Media URL (for image/video types) */}
-          {(formData.type === 'image' || formData.type === 'video') && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Media URL
-              </label>
-              <div className="space-y-2">
-                <input
-                  type="url"
-                  value={formData.mediaUrl}
-                  onChange={(e) => handleInputChange('mediaUrl', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Enter image or video URL"
-                />
-                <MediaUpload
-                  type={formData.type === 'image' ? 'image' : 'video'}
-                  currentUrl={formData.mediaUrl}
-                  usage="general-content"
-                  onUpload={(file, url) => handleInputChange('mediaUrl', url)}
-                  onRemove={() => handleInputChange('mediaUrl', '')}
-                  className="w-full"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Link URL (for link/button types) — type=text so relative paths like /stickers validate */}
-          {(formData.type === 'link' || formData.type === 'button') && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Link URL
-              </label>
+            {content ? (
               <input
                 type="text"
-                inputMode="url"
-                value={formData.linkUrl || ''}
-                onChange={(e) => handleInputChange('linkUrl', e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Enter link URL (e.g. /hot-goods or https://…)"
+                value={title}
+                readOnly
+                className={`${inputClass} bg-gray-50 text-gray-600`}
               />
-              <p className="mt-1 text-xs text-gray-500">
-                Site paths like /stickers or /hot-goods are allowed. Absolute https:// URLs also work.
-              </p>
-            </div>
-          )}
+            ) : (
+              <select
+                value={title}
+                onChange={(e) => handleInputChange('title', e.target.value)}
+                className={inputClass}
+                required
+              >
+                <option value="">Choose a field</option>
+                {availableTitles.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            )}
+            <p className="mt-1 text-xs text-gray-500">
+              Pages look up content by this fixed name.
+            </p>
+          </div>
 
-          {/* Button Style (for button type) */}
-          {formData.type === 'button' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Button Style
-                </label>
-                <select
-                  value={formData.buttonStyle}
-                  onChange={(e) => handleInputChange('buttonStyle', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="primary">Primary</option>
-                  <option value="secondary">Secondary</option>
-                </select>
-              </div>
+          {title && (
+            <>
+              {shape.hint && (
+                <p className="rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800">
+                  {shape.hint}
+                </p>
+              )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Link Target
-                </label>
-                <select
-                  value={formData.target}
-                  onChange={(e) => handleInputChange('target', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="_self">Same Window</option>
-                  <option value="_blank">New Window</option>
-                </select>
-              </div>
-            </div>
-          )}
-
-          {/* Category-specific fields */}
-          {section === 'categories' && (
-            <div className="space-y-4">
-              <h3 className="text-lg font-medium text-gray-900">Category Settings</h3>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {shape.showContent && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Category Type
+                    {shape.contentLabel}{shape.allowEmpty ? ' (optional)' : ' *'}
                   </label>
-                  <select
-                    value={formData.categoryType}
-                    onChange={(e) => handleInputChange('categoryType', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="stickers">Stickers</option>
-                    <option value="stamps">Stamps</option>
-                    <option value="phone-cases">Phone Cases</option>
-                    <option value="hot-goods">Market S</option>
-                    <option value="others">Others</option>
-                    <option value="custom-design">Custom Design</option>
-                  </select>
+                  <textarea
+                    value={formData.content || ''}
+                    onChange={(e) => handleInputChange('content', e.target.value)}
+                    className={inputClass}
+                    rows={3}
+                    placeholder="Enter content"
+                    required={!shape.allowEmpty}
+                  />
                 </div>
+              )}
 
+              {shape.showMedia && (
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Emoji
+                    Logo Image URL
+                  </label>
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      inputMode="url"
+                      value={formData.mediaUrl || ''}
+                      onChange={(e) => handleInputChange('mediaUrl', e.target.value)}
+                      className={inputClass}
+                      placeholder="Enter logo image URL"
+                    />
+                    <MediaUpload
+                      type="image"
+                      currentUrl={formData.mediaUrl}
+                      usage="header-logo"
+                      onUpload={(file, url) => handleInputChange('mediaUrl', url)}
+                      onRemove={() => handleInputChange('mediaUrl', '')}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* type=text so relative paths like /stickers validate */}
+              {shape.showLink && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    {shape.linkLabel}
                   </label>
                   <input
                     type="text"
-                    value={formData.emoji}
-                    onChange={(e) => handleInputChange('emoji', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    placeholder="🏷️"
+                    inputMode="url"
+                    value={formData.linkUrl || ''}
+                    onChange={(e) => handleInputChange('linkUrl', e.target.value)}
+                    className={inputClass}
+                    placeholder="Enter link URL (e.g. /hot-goods or https://…)"
                   />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Site paths like /stickers or /hot-goods are allowed. Absolute https:// URLs also work.
+                  </p>
                 </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Order
+                </label>
+                <input
+                  type="number"
+                  value={orderInput}
+                  onChange={(e) => setOrderInput(e.target.value)}
+                  className={inputClass}
+                  min="0"
+                  step="any"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Sorts this admin list. Page layout stays fixed.
+                </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Active Status */}
+              {shape.showActive && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Gradient Start Color
-                  </label>
-                  <input
-                    type="color"
-                    value={formData.gradientFrom}
-                    onChange={(e) => handleInputChange('gradientFrom', e.target.value)}
-                    className="w-full h-10 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
+                  <div className="flex items-center">
+                    <input
+                      type="checkbox"
+                      id="isActive"
+                      checked={isActive}
+                      onChange={(e) => handleInputChange('isActive', e.target.checked)}
+                      className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                    />
+                    <label htmlFor="isActive" className="ml-2 block text-sm text-gray-900">
+                      Active
+                    </label>
+                  </div>
+                  {removalEffect && (
+                    <p className="mt-1 text-xs text-gray-500">When inactive: {removalEffect}</p>
+                  )}
                 </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Gradient End Color
-                  </label>
-                  <input
-                    type="color"
-                    value={formData.gradientTo}
-                    onChange={(e) => handleInputChange('gradientTo', e.target.value)}
-                    className="w-full h-10 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-            </div>
+              )}
+            </>
           )}
-
-          {/* Active Status */}
-          <div className="flex items-center">
-            <input
-              type="checkbox"
-              id="isActive"
-              checked={formData.isActive}
-              onChange={(e) => handleInputChange('isActive', e.target.checked)}
-              className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-            />
-            <label htmlFor="isActive" className="ml-2 block text-sm text-gray-900">
-              Active
-            </label>
-          </div>
 
           {/* Buttons */}
           <div className="flex justify-end space-x-3 pt-4 border-t">

@@ -7,8 +7,10 @@ import { useMediaStore } from '@/lib/mediaStore'
 import { hasClientMediaStore, isSuppressedMediaUrl } from '@/lib/mediaDeleteTombstone'
 import {
   hydrateMediaStoreFromLocalStorage,
+  readAllMediaFromLocalStorage,
   readProductGalleryMediaFromLocalStorage,
 } from '@/lib/mediaGalleryLocal'
+import { mergeAdminGalleryMedia, readMediaSyncState } from '@/lib/mediaMerge'
 import { ImageIcon } from 'lucide-react'
 import ProductImageZoomPan from '@/components/ProductImageZoomPan'
 import { toSameOriginStorefrontMediaUrl } from '@/lib/storefrontMediaProxy'
@@ -97,6 +99,7 @@ export default function ProductGallery({
   const { getMediaFilesByProduct, mediaFiles, getMediaFileById, refreshMediaFilesFromStorage } = useMediaStore()
   const [remoteProductMedia, setRemoteProductMedia] = useState<any[]>([])
   const [remoteLoaded, setRemoteLoaded] = useState(false)
+  const [remoteVersion, setRemoteVersion] = useState('')
   const [remoteRefreshToken, setRemoteRefreshToken] = useState(0)
   /** Immediate storefront hide for admin deletes before server snapshot catches up. */
   const suppressedMediaIdsRef = useRef<Set<string>>(new Set())
@@ -162,6 +165,7 @@ export default function ProductGallery({
   useEffect(() => {
     setRemoteLoaded(false)
     setRemoteProductMedia([])
+    setRemoteVersion('')
   }, [productId])
 
   useEffect(() => {
@@ -182,7 +186,7 @@ export default function ProductGallery({
           if (!cancelled) setRemoteLoaded(true)
           return
         }
-        const payload = (await res.json()) as { success?: boolean; mediaFiles?: unknown[] }
+        const payload = (await res.json()) as { success?: boolean; updatedAt?: string | null; mediaFiles?: unknown[] }
         if (!payload.success || !Array.isArray(payload.mediaFiles)) {
           if (!cancelled) setRemoteLoaded(true)
           return
@@ -190,6 +194,7 @@ export default function ProductGallery({
         if (!cancelled) {
           const normalized = payload.mediaFiles.filter((f): f is any => !!f && typeof f === 'object')
           setRemoteProductMedia(normalized)
+          setRemoteVersion(typeof payload.updatedAt === 'string' ? payload.updatedAt : '')
           setRemoteLoaded(true)
         }
       } catch {
@@ -272,6 +277,18 @@ export default function ProductGallery({
 
     const adminLocal = hasClientMediaStore()
     if (adminLocal) {
+      if (remoteLoaded && remoteVersion) {
+        const linked = new Set(productMedia.map((f) => String(f.id)))
+        return mergeAdminGalleryMedia<any>({
+          local: productMedia,
+          remote: remoteFiltered,
+          remoteVersion,
+          state: readMediaSyncState(),
+          linkedElsewhere: new Set(
+            readAllMediaFromLocalStorage().map((f) => String(f?.id)).filter((id) => !linked.has(id))
+          ),
+        })
+      }
       return mergeProductGalleryMediaSources({
         hasClientMediaStore: true,
         local: productMedia,
@@ -300,7 +317,7 @@ export default function ProductGallery({
       }
     }
     return merged
-  }, [productId, remoteLoaded, remoteProductMedia, productMedia, remoteRefreshToken, suppressionEpoch])
+  }, [productId, remoteLoaded, remoteVersion, remoteProductMedia, productMedia, remoteRefreshToken, suppressionEpoch])
 
   const effectiveProductMedia = mergedProductMedia
 

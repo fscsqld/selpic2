@@ -4,6 +4,7 @@ import {
   shouldNoindexCategoryHub,
   shouldNoindexStickersCollection,
   stickersCollectionDocumentTitle,
+  stickersCollectionMetaDescription,
 } from './stickersCollectionSeo'
 
 const liveCms = [
@@ -36,8 +37,30 @@ describe('resolveStickersCollection', () => {
   it('uses CMS page titles for stationery instead of the URL slug', () => {
     const resolved = resolveStickersCollection('stationery', liveCms)
     expect(resolved.title).toBe('Stationery Essentials')
-    expect(stickersCollectionDocumentTitle(resolved)).toBe('Carry Your Name with Joy!')
+    expect(resolved.pageTitle).toBe('Carry Your Name with Joy!')
+    expect(stickersCollectionDocumentTitle(resolved)).toBe('Stationery Essentials – Carry Your Name with Joy!')
     expect(resolved.isActive).toBe(true)
+  })
+
+  it('keeps descriptive search titles and shortens long slogans', () => {
+    const titleFor = (title: string, pageTitle: string) =>
+      stickersCollectionDocumentTitle({ ...resolveStickersCollection('seasonal', []), title, pageTitle })
+    expect(titleFor('Mixed Labels', 'Mixed Labels')).toBe('Mixed Labels')
+    expect(titleFor('Kids', 'Kids Stickers')).toBe('Kids Stickers')
+    expect(titleFor('Seasonal', 'Our Seasonal Picks')).toBe('Our Seasonal Picks')
+    expect(titleFor('Set', 'Set')).toBe('Set')
+    expect(titleFor('Seasonal', 'Celebrate every moment of the year with bright colours')).toBe('Seasonal')
+    expect(titleFor('', '')).toBe('Stickers')
+  })
+
+  it('describes each collection in natural words', () => {
+    const stationery = stickersCollectionMetaDescription(resolveStickersCollection('stationery', liveCms))
+    expect(stationery).toContain('Shop Stationery Essentials for personalised labels at Selpic')
+    const mixed = stickersCollectionMetaDescription(resolveStickersCollection('mixed-labels', liveCms))
+    expect(mixed).toContain('Shop Mixed Labels at Selpic')
+    expect(stickersCollectionMetaDescription(resolveStickersCollection('basic', []))).toContain(
+      'Shop Basic stickers and labels at Selpic'
+    )
   })
 
   it('resolves mixed-labels from CMS and keeps the collection active', () => {

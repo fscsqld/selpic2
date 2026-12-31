@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
+import { mergeFundraisingGlobalDefaults } from '@/lib/fundraising/publicRates'
 
 import { requireAdminPermission } from '@/lib/supabase/requireAdminPermission'
 import { permissionsForFundraisingPut } from '@/lib/admin/fundraisingApiPermissions'
@@ -115,11 +117,14 @@ type LifecycleAction =
   | { kind: 'resend'; documentId: string }
   | { kind: 'd14_d15_pack'; period?: string; netSales?: number; commission?: number; email?: boolean }
 
-export async function GET() {
+export async function GET(req: Request) {
   const gate = await requireAdminPermission('fundraising:read')
   if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: gate.status })
 
   try {
+    if (new URL(req.url).searchParams.get('scope') === 'settings') {
+      return NextResponse.json({ settings: await loadFundraisingSettingsFromDb({ strict: true }) })
+    }
     const [partners, documents, settlements, settings, grantAccountEvents, changeRequests] =
       await Promise.all([
         listFundraisingPartnersFromDb(),
@@ -153,6 +158,8 @@ export async function PUT(req: Request) {
           document?: FundraisingDocument
           settlement?: FundraisingSettlement
           settings?: FundraisingSettings
+          /** Apply only the global-default fields over the current server settings. */
+          settingsPatch?: boolean
           sendWelcomePack?: boolean
           resetLookupToken?: boolean
           emailAccessLink?: boolean
@@ -174,8 +181,23 @@ export async function PUT(req: Request) {
     const results: Record<string, unknown> = {}
 
     if (body?.settings) {
-      await saveFundraisingSettingsToDb(body.settings)
+      if (body.settingsPatch) {
+        const merged = mergeFundraisingGlobalDefaults(
+          await loadFundraisingSettingsFromDb({ strict: true }),
+          body.settings
+        )
+        if (!merged.ok) return NextResponse.json({ error: merged.error }, { status: 400 })
+        body.settings = merged.settings
+        results.savedSettings = merged.settings
+      }
+      const saved = await saveFundraisingSettingsToDb(body.settings)
+      if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: 500 })
       results.settings = true
+      try {
+        revalidatePath('/fundraising')
+      } catch (e) {
+        console.warn('[fundraising] landing revalidate failed:', e)
+      }
     }
 
     let partner = body?.partner

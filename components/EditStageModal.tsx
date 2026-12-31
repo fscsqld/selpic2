@@ -623,13 +623,13 @@ export default function EditStageModal({
             {/* 설명 */}
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Description (English for Australian customers)
+                Description (internal note, not shown to customers)
               </label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={3}
-                placeholder="Enter description in English..."
+                placeholder="Enter an internal note for admins..."
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>

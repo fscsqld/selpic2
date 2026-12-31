@@ -40,6 +40,7 @@ Ask for the example URLs and last crawl dates before calling a row a bug. "Valid
 - **Meta descriptions** for products come from `buildProductMetaDescription`.
 - **Sitemap** `lastModified` uses real edit dates only.
 - **Homepage canonical** must be absolute (`getPublicSiteUrl()`) on `app/page.tsx`. Vercel regenerates the ISR root under its internal `/index` path (vercel/next.js#95648), so root `canonical: './'` and server-side `usePathname()` become `/index` after the first regeneration. Local dev and `next start` never show this. Treat `/index` as `/` in any new `usePathname()` check that renders on the homepage. Vercel serving `/index` as the homepage is a platform alias; the absolute canonical covers it.
+- **Collection search titles** come from `stickersCollectionDocumentTitle`, which prefixes the collection name when the CMS page title is only a slogan. The on-page heading is unchanged.
 - **Verify** by rendering with the blocked APIs unreachable and comparing H1, links, copy and JSON-LD shipping with a normal render. Checking first HTML alone misses this class of bug.
 
 ## Do not
@@ -50,4 +51,5 @@ Ask for the example URLs and last crawl dates before calling a row a bug. "Valid
 - Show sample/fake community posts, reviews or ratings in production.
 - Link public pages to `/admin`.
 - Put apex `selpic.com.au` in canonicals, sitemap or redirect targets.
+- Index `/promo-codes` (per-browser reward codes) or print promo codes to the browser console.
 - Leave the homepage canonical relative, or set a partial `openGraph` on `app/page.tsx` (it drops the root share image).

@@ -161,17 +161,48 @@ export function resolveStickersCollection(
   }
 }
 
+const LABEL_WORDS = /sticker|label/i
+/** buildPublicMetadata appends " | Selpic"; search results cut titles near 60 characters. */
+const MAX_DOCUMENT_TITLE = 55
+
+function titleWords(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 2)
+    .map((w) => w.replace(/s$/, ''))
+}
+
+/**
+ * Search title only; the on-page heading keeps the CMS page title.
+ * A slogan such as "Carry Your Name with Joy!" gets the collection name in front.
+ */
 export function stickersCollectionDocumentTitle(collection: ResolvedStickersCollection): string {
-  return collection.pageTitle || collection.title || 'Stickers'
+  const pageTitle = (collection.pageTitle || '').trim()
+  const name = (collection.title || '').trim()
+  if (!pageTitle || !name) return pageTitle || name || 'Stickers'
+  if (LABEL_WORDS.test(pageTitle)) return pageTitle
+  const words = new Set(titleWords(pageTitle))
+  if (pageTitle.toLowerCase().includes(name.toLowerCase())) return pageTitle
+  if (titleWords(name).some((w) => words.has(w))) return pageTitle
+  const combined = `${name} – ${pageTitle}`
+  return combined.length <= MAX_DOCUMENT_TITLE ? combined : name
+}
+
+function collectionShopPhrase(collection: ResolvedStickersCollection): string {
+  if (collection.slug === 'stationery') return `${collection.title} for personalised labels`
+  if (LABEL_WORDS.test(collection.title)) return collection.title
+  return `${collection.title} stickers and labels`
 }
 
 export function stickersCollectionMetaDescription(collection: ResolvedStickersCollection): string {
+  const phrase = collectionShopPhrase(collection)
   if (collection.pageSubtitle) {
     const subtitle = collection.pageSubtitle.trim()
     const lead = /[.!?…]["'”’)]?$/.test(subtitle) ? subtitle : `${subtitle.replace(/[\s,;:–—-]+$/, '')}.`
-    return `${lead} Shop ${collection.title} stickers and labels at Selpic across Australia.`
+    return `${lead} Shop ${phrase} at Selpic across Australia.`
   }
-  return `Shop ${collection.title} stickers and labels at Selpic with quality print and personalization options across Australia.`
+  return `Shop ${phrase} at Selpic with quality print and personalization options across Australia.`
 }
 
 /** Keep inactive collections reachable, but tell crawlers not to index empty hubs. */
@@ -212,7 +243,9 @@ export function shouldNoindexCategoryHub(
 
 export function productBelongsToStickersCollection(
   productSubcategory: string | undefined,
-  slug: string
+  slug: string,
+  items?: StickersCollectionCmsRow[] | null
 ): boolean {
-  return productMatchesStickersSubcategorySlug(productSubcategory, slug)
+  const row = findStickersCollectionCmsRow(slug, items)
+  return productMatchesStickersSubcategorySlug(productSubcategory, slug, row?.title)
 }

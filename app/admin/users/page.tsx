@@ -61,6 +61,7 @@ import {
   normalizeAuthEmail,
 } from '@/lib/authCustomerRoster'
 import { syncVipManualGradeOverrideToServer } from '@/lib/admin/syncVipManualGradeOverride'
+import { ADMIN_UNSUPPORTED_CONTROLS } from '@/lib/adminUnsupportedControls'
 
 interface User extends UserType {
   // UserType from lib/userAuth already includes all VIP grade fields
@@ -505,7 +506,7 @@ export default function UserManagementPage() {
     setFormData({
       name: user.name,
       email: user.email,
-      phone: user.phone || '',
+      phone: getDisplayContact(user).phone || '',
       password: ''
     })
     setIsEditModalOpen(true)
@@ -522,6 +523,15 @@ export default function UserManagementPage() {
       const hasPublicSupabase =
         Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim()) &&
         Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim())
+
+      if (!pwd) {
+        alert('Enter a new password to update.')
+        return
+      }
+      if (!hasPublicSupabase || !isUuid(selectedUser.id)) {
+        alert('The password for this account cannot be changed here.')
+        return
+      }
 
       if (hasPublicSupabase && isUuid(selectedUser.id) && pwd) {
         const res = await fetch('/api/admin/supabase-users', {
@@ -541,16 +551,10 @@ export default function UserManagementPage() {
         }
       }
 
-      updateUser(selectedUser.id, {
-        name: formData.name,
-        email: formData.email,
-        phone: formData.phone,
-      })
-
       setIsEditModalOpen(false)
       setSelectedUser(null)
       setFormData({ name: '', email: '', phone: '', password: '' })
-      alert(t('admin.users.messages.userUpdated'))
+      alert('Password updated.')
     } catch (error) {
       console.error('사용자 수정 실패:', error)
       alert(t('admin.users.messages.userUpdateFailed'))
@@ -963,7 +967,7 @@ export default function UserManagementPage() {
                     <ArrowUpDown size={16} className="text-gray-500" />
                     <span className="text-sm text-gray-700">{sortDesc ? t('admin.users.newest') : t('admin.users.oldest')}</span>
                   </button>
-                  {canWrite && (
+                  {canWrite && ADMIN_UNSUPPORTED_CONTROLS.addUser && (
                     <button
                       onClick={() => setIsAddModalOpen(true)}
                       className="bg-gradient-to-r from-indigo-600 to-blue-600 text-white px-4 py-2 rounded-lg hover:from-indigo-700 hover:to-blue-700 shadow-sm inline-flex items-center gap-2"
@@ -1050,6 +1054,11 @@ export default function UserManagementPage() {
                       : t('admin.users.manageDesc')
                     }
                   </p>
+                  {canWrite && (
+                    <p className="text-xs text-gray-500 mt-1">
+                      Customers create their own accounts on the storefront. Posting restrictions are not available yet.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1082,9 +1091,11 @@ export default function UserManagementPage() {
                     <th className="sticky top-0 px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-gray-50">
                       {t('admin.users.table.registeredAt')}
                     </th>
+                    {ADMIN_UNSUPPORTED_CONTROLS.postingPermission && (
                     <th className="sticky top-0 px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-gray-50">
                       Posting Permission
                     </th>
+                    )}
                     <th className="sticky top-0 px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider bg-gray-50">
                       {t('admin.users.table.actions')}
                     </th>
@@ -1093,7 +1104,7 @@ export default function UserManagementPage() {
                   <tbody className="bg-white divide-y divide-gray-200">
                     {paginatedUsers.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="px-6 py-12 text-center text-gray-500">
+                        <td colSpan={ADMIN_UNSUPPORTED_CONTROLS.postingPermission ? 10 : 9} className="px-6 py-12 text-center text-gray-500">
                           <Users className="mx-auto h-12 w-12 text-gray-400 mb-4" />
                           <p className="text-lg font-medium">{t('admin.users.emptyTitle')}</p>
                           <p className="text-sm">{t('admin.users.emptyDesc')}</p>
@@ -1170,6 +1181,7 @@ export default function UserManagementPage() {
                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                               <Calendar className="inline mr-1 text-gray-400" size={14} /> {user.createdAt ? new Date(user.createdAt).toISOString().split('T')[0] : '-'}
                             </td>
+                            {ADMIN_UNSUPPORTED_CONTROLS.postingPermission && (
                             <td className="px-6 py-4 whitespace-nowrap text-sm">
                               {(() => {
                                 // 차단 만료 시간 확인
@@ -1215,6 +1227,7 @@ export default function UserManagementPage() {
                                 )
                               })()}
                             </td>
+                            )}
                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                               <div className="flex items-center justify-end space-x-2">
                                 <button
@@ -1475,6 +1488,9 @@ export default function UserManagementPage() {
               </div>
               <div className="flex-1 overflow-y-auto p-6">
                 <form onSubmit={handleUpdateUser} className="space-y-4">
+                  <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+                    Name, email and phone are read-only here. Only the password can be changed.
+                  </p>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       {t('admin.users.modals.editUser.name')}
@@ -1483,9 +1499,8 @@ export default function UserManagementPage() {
                       type="text"
                       name="name"
                       value={formData.name}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      required
+                      readOnly
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-600"
                     />
                   </div>
                   <div>
@@ -1496,9 +1511,8 @@ export default function UserManagementPage() {
                       type="email"
                       name="email"
                       value={formData.email}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      required
+                      readOnly
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-600"
                     />
                   </div>
                   <div>
@@ -1509,8 +1523,8 @@ export default function UserManagementPage() {
                       type="tel"
                       name="phone"
                       value={formData.phone}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                      readOnly
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-100 text-gray-600"
                     />
                   </div>
                   <div>
@@ -1523,7 +1537,7 @@ export default function UserManagementPage() {
                       value={formData.password}
                       onChange={handleInputChange}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                      placeholder={t('admin.users.modals.editUser.passwordPlaceholder')}
+                      placeholder="Enter a new password"
                     />
                   </div>
                   <div className="flex items-center justify-end gap-3 pt-4">

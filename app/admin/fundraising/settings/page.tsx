@@ -8,10 +8,10 @@ import {
   isEndedPartnershipStatus,
 } from '@/lib/fundraising/legalRetention'
 import { useFundraisingStore } from '@/lib/fundraising/store'
-import { DEFAULT_FUNDRAISING_SETTINGS } from '@/lib/fundraising/types'
+import { DEFAULT_FUNDRAISING_SETTINGS, type FundraisingSettings } from '@/lib/fundraising/types'
 import { logAdminActivity } from '@/lib/logAdminActivity'
 import { HeartHandshake } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 export default function FundraisingSettingsPage() {
   return (
@@ -44,6 +44,35 @@ function SettingsContent() {
   )
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loaded, setLoaded] = useState<FundraisingSettings | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const loadSettings = useCallback(async () => {
+    setLoaded(null)
+    setLoadError('')
+    try {
+      const res = await fetch('/api/admin/fundraising?scope=settings', { cache: 'no-store' })
+      const json = await res.json().catch(() => null)
+      if (!res.ok || !json?.settings) throw new Error(json?.error || 'Could not load settings')
+      const s = { ...DEFAULT_FUNDRAISING_SETTINGS, ...json.settings } as FundraisingSettings
+      setParentDisplayRate(s.parentDisplayRate)
+      setDonationRate(s.donationRate)
+      setPartnershipTermMonths(s.partnershipTermMonths ?? DEFAULT_FUNDRAISING_SETTINGS.partnershipTermMonths)
+      setRenewalNoticeDays(s.renewalNoticeDays ?? DEFAULT_FUNDRAISING_SETTINGS.renewalNoticeDays)
+      setInactivityMonths(s.inactivityMonths ?? DEFAULT_FUNDRAISING_SETTINGS.inactivityMonths)
+      setLegalRetentionYears(s.legalRetentionYears ?? DEFAULT_FUNDRAISING_SETTINGS.legalRetentionYears)
+      mergeRemote({ settings: s })
+      setLoaded(s)
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not load settings')
+    }
+  }, [mergeRemote])
+
+  useEffect(() => {
+    void loadSettings()
+  }, [loadSettings])
 
   const persistPartnerRow = async (partner: (typeof partners)[number]) => {
     const res = await fetch('/api/admin/fundraising', {
@@ -147,6 +176,17 @@ function SettingsContent() {
       >
         <div className="bg-white border rounded-xl p-6 max-w-xl space-y-4">
           {msg && <div className="text-sm text-emerald-700">{msg}</div>}
+          {!loaded && !loadError && <div className="text-sm text-gray-600">Loading saved settings…</div>}
+          {loadError && (
+            <div role="alert" className="text-sm text-red-700">
+              Could not load saved settings ({loadError}). Saving is disabled.{' '}
+              <button type="button" className="underline font-medium" onClick={() => void loadSettings()}>
+                Retry
+              </button>
+            </div>
+          )}
+          {saveError && <div role="alert" className="text-sm text-red-700">{saveError}</div>}
+          <fieldset disabled={!loaded || saving} className="space-y-4 min-w-0">
           <label className="block text-sm">
             <span className="font-medium">Default parent display rate (%)</span>
             <input type="number" className="mt-1 w-full border rounded-lg px-3 py-2" value={parentDisplayRate} onChange={(e) => setParentDisplayRate(Number(e.target.value))} />
@@ -200,32 +240,39 @@ function SettingsContent() {
           </p>
           <button
             type="button"
-            className="rounded-lg bg-emerald-600 text-white px-4 py-2 font-semibold"
-            onClick={() => {
-              const prev = { ...settings }
-              updateSettings({
+            disabled={!loaded || saving}
+            className="rounded-lg bg-emerald-600 text-white px-4 py-2 font-semibold disabled:opacity-50"
+            onClick={async () => {
+              if (!loaded || saving) return
+              const prev = { ...loaded }
+              const patch = {
                 parentDisplayRate,
                 donationRate,
                 partnershipTermMonths,
                 renewalNoticeDays,
                 inactivityMonths,
                 legalRetentionYears,
-              })
-              const next = {
-                ...useFundraisingStore.getState().settings,
-                parentDisplayRate,
-                donationRate,
-                partnershipTermMonths,
-                renewalNoticeDays,
-                inactivityMonths,
-                legalRetentionYears,
-                updatedAt: new Date().toISOString(),
               }
-              void fetch('/api/admin/fundraising', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ settings: next }),
-              })
+              setSaving(true)
+              setMsg('')
+              setSaveError('')
+              try {
+                const res = await fetch('/api/admin/fundraising', {
+                  method: 'PUT',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ settings: patch, settingsPatch: true }),
+                })
+                const json = await res.json().catch(() => null)
+                if (!res.ok || !json?.ok) throw new Error(json?.error || 'Save failed')
+                const saved = { ...prev, ...patch, ...(json.savedSettings || {}) } as FundraisingSettings
+                updateSettings(saved)
+                setLoaded(saved)
+              } catch (e) {
+                setSaveError(`Settings were not saved: ${e instanceof Error ? e.message : 'Save failed'}`)
+                return
+              } finally {
+                setSaving(false)
+              }
               logAdminActivity({
                 action: 'fundraising_settings_updated',
                 target: 'global',
@@ -251,8 +298,9 @@ function SettingsContent() {
               setMsg('Settings saved.')
             }}
           >
-            Save settings
+            {saving ? 'Saving…' : 'Save settings'}
           </button>
+          </fieldset>
         </div>
 
         <div className="mt-8 bg-white border rounded-xl p-6 max-w-xl space-y-3">
@@ -272,7 +320,7 @@ function SettingsContent() {
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !loaded}
               className="text-sm rounded-lg border border-slate-300 bg-slate-50 text-slate-800 px-3 py-2 font-medium hover:bg-slate-100 disabled:opacity-50"
               onClick={() => void classifyLegalRetentionArchives()}
             >

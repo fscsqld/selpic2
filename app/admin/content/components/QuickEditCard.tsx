@@ -10,6 +10,7 @@ interface QuickEditCardProps {
   description: string
   section?: string
   label?: string // Display label (can be different from title)
+  allowEmpty?: boolean // Accept an empty value (optional fields)
   onSave: (data: QuickEditData) => void
   existingContent?: ContentItem
   showNotification: (type: 'success' | 'error' | 'info', message: string) => void
@@ -23,6 +24,7 @@ export default function QuickEditCard({
   description,
   section,
   label,
+  allowEmpty = false,
   onSave,
   existingContent,
   showNotification
@@ -36,7 +38,7 @@ export default function QuickEditCard({
   }, [value])
 
   const handleSave = () => {
-    if (!inputValue.trim()) {
+    if (!allowEmpty && !inputValue.trim()) {
       showNotification('error', `Please enter ${displayLabel}.`)
       return
     }

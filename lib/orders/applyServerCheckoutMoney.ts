@@ -4,12 +4,14 @@ import type { OrderRecord } from '@/lib/store'
 import { getPaymentFee } from '@/lib/checkout/paymentFee'
 import {
   computePromoDiscountForCart,
+  effectivePromoUsageCount,
   findPromoByCode,
   validatePromoCodeForCheckout,
 } from '@/lib/checkout/promoCheckoutDiscount'
 import { stackVipAndPromoDiscounts } from '@/lib/checkout/stackDiscounts'
 import { computeVipCheckoutBenefit } from '@/lib/checkout/vipCheckoutDiscount'
 import { readCmsCheckoutPricingConfig } from '@/lib/server/cmsCheckoutPricingConfig'
+import { readPromoUsageCountsFromLedger } from '@/lib/server/promoUsageLedger'
 import {
   countPromoUsageForEmail,
   resolveStorefrontVipGradeFromOrders,
@@ -71,7 +73,7 @@ export async function applyServerCheckoutMoney(args: {
     }
   }
 
-  const vip = hasCmsVip
+  const vip = hasCmsVip && applyVip
     ? computeVipCheckoutBenefit(cms.vipGradeBenefits, gradeCode, subtotal, lines)
     : null
   const vipDiscount = vip?.discount || 0
@@ -87,6 +89,14 @@ export async function applyServerCheckoutMoney(args: {
     const validated = validatePromoCodeForCheckout(promo, subtotal, lines, usage)
     if (!validated.valid) {
       throw new Error(validated.error)
+    }
+    const totalLimit = Number(validated.promo.usageLimit)
+    if (validated.promo.usageLimit != null && Number.isFinite(totalLimit) && totalLimit > 0) {
+      // Unreadable ledger (null) keeps the stored counter, so checkout fails open.
+      const ledgerCounts = await readPromoUsageCountsFromLedger()
+      if (effectivePromoUsageCount(validated.promo, ledgerCounts) >= totalLimit) {
+        throw new Error('Promo code usage limit reached')
+      }
     }
     promoDiscount = computePromoDiscountForCart(validated.promo, subtotal, lines)
     promoAllowsStacking = validated.promo.allowVIPStacking !== false
@@ -118,7 +128,9 @@ export async function applyServerCheckoutMoney(args: {
   // If CMS has no matching payment row, keep client fee (do not false-reject live checkouts).
   let fee = Math.max(0, Number(draft.paymentFee) || 0)
   if (paymentOption) {
-    const serverFee = getPaymentFee(paymentOption, subtotal)
+    // With no active Stripe row, checkout shows its own fee-free Stripe option.
+    const usesFallbackStripe = paymentType === 'stripe' && paymentOption.isActive === false
+    const serverFee = usesFallbackStripe ? 0 : getPaymentFee(paymentOption, subtotal)
     const clientFeeCents = audCents(draft.paymentFee || 0)
     const serverFeeCents = audCents(serverFee)
     if (Math.abs(clientFeeCents - serverFeeCents) > 1) {

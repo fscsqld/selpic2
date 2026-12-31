@@ -142,7 +142,7 @@ export async function sanitizeStorefrontBankOrderDraft(
     subtotal: Number((itemsSubtotalCents / 100).toFixed(2)),
     vipGradeCode: gradeCode,
   }
-  const shippingValidated = await applyServerShippingToDraft(withCatalog)
+  const shippingValidated = await applyServerShippingToDraft(withCatalog, { applyVip })
   const moneyValidated = emailForMoney
     ? await applyServerCheckoutMoney({
         orderDraft: shippingValidated,

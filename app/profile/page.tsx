@@ -18,6 +18,8 @@ import {
   fetchMyVipGradeFromServer,
 } from '@/lib/syncStorefrontVipGradeFromServer'
 import { isUuid } from '@/lib/isUuid'
+import { vipDisplaySubtotal } from '@/lib/checkout/vipCheckoutDiscount'
+import { VIP_FREE_SHIPPING_SCOPE_COPY } from '@/lib/shipping/computeChargedShippingPrice'
 
 export default function ProfilePage() {
   const router = useRouter()
@@ -76,7 +78,7 @@ export default function ProfilePage() {
     const gradeConfigs = getActiveVIPGradeConfigs()
     
     // 등급별 혜택 가져오기
-    const subtotal = 100 // 예시 금액 (실제 할인율 표시용)
+    const subtotal = vipDisplaySubtotal(useContentStore.getState().getActiveVIPGradeBenefit(gradeCode))
     const vipBenefit = getVIPGradeBenefitForCheckout(gradeCode, subtotal)
     
     // 실시간으로 주문에서 총 구매 금액 계산 (user.totalSalesAmount 대신)
@@ -428,9 +430,12 @@ export default function ProfilePage() {
                     </div>
                   )}
                   {vipGradeInfo.freeShipping && (
-                    <div className="flex items-center space-x-2 text-green-600">
-                      <Gift size={16} />
-                      <span className="text-sm font-medium">Free Shipping Included</span>
+                    <div>
+                      <div className="flex items-center space-x-2 text-green-600">
+                        <Gift size={16} />
+                        <span className="text-sm font-medium">Free Regular Tracked Shipping Included</span>
+                      </div>
+                      <p className="mt-1 text-xs text-gray-600">{VIP_FREE_SHIPPING_SCOPE_COPY}</p>
                     </div>
                   )}
                 </div>

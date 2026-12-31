@@ -5,12 +5,14 @@ import { clampVipGradeCode, normalizeVipOverrideEmail } from '@/lib/vipManualGra
 import {
   clearVipManualGradeOverride,
   getVipManualGradeOverrideForEmail,
+  listVipManualGradeOverrides,
   upsertVipManualGradeOverride,
 } from '@/lib/server/vipManualGradeOverridesStore'
 
 /**
  * Admin-only: persist manual VIP grade by customer email for checkout server validation.
  * GET ?email= — read one override
+ * GET ?all=1 — list every override
  * PUT { email, gradeCode, reason? } — set override
  * DELETE { email } — clear override (sales grade resumes)
  */
@@ -20,7 +22,13 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: gate.error }, { status: gate.status })
   }
   try {
-    const email = normalizeVipOverrideEmail(new URL(req.url).searchParams.get('email') || '')
+    const params = new URL(req.url).searchParams
+    if (params.get('all') === '1') {
+      const result = await listVipManualGradeOverrides()
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 503 })
+      return NextResponse.json({ overrides: result.overrides })
+    }
+    const email = normalizeVipOverrideEmail(params.get('email') || '')
     if (!email) {
       return NextResponse.json({ error: 'email query required' }, { status: 400 })
     }

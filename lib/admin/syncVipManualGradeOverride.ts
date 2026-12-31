@@ -3,6 +3,22 @@
  * Does not touch promo codes / storefront CMS blob.
  */
 
+import type { VipManualGradeOverride } from '@/lib/vipManualGradeOverride'
+
+/** Returns null when the server list could not be loaded. */
+export async function fetchVipManualGradeOverridesFromServer(): Promise<VipManualGradeOverride[] | null> {
+  try {
+    const res = await fetch('/api/admin/vip-grade-override?all=1', {
+      cache: 'no-store',
+      credentials: 'include',
+    })
+    const data = await res.json().catch(() => ({}))
+    return res.ok && Array.isArray(data?.overrides) ? data.overrides : null
+  } catch {
+    return null
+  }
+}
+
 export async function syncVipManualGradeOverrideToServer(args: {
   email: string
   gradeCode: number

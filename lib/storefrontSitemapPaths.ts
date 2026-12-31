@@ -34,7 +34,6 @@ export const STOREFRONT_SITEMAP_CORE_PATHS: SitemapPathEntry[] = [
   { path: '/privacy', priority: 0.4, changeFrequency: 'yearly' },
   { path: '/terms', priority: 0.4, changeFrequency: 'yearly' },
   { path: '/refund', priority: 0.4, changeFrequency: 'yearly' },
-  { path: '/promo-codes', priority: 0.35, changeFrequency: 'monthly' },
 ]
 
 /** Live active sticker collections when CMS cannot be read. */

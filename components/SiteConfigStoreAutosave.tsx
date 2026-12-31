@@ -6,9 +6,13 @@ import { useAdminAuth } from '@/lib/adminAuth'
 import { partializedSiteConfigForPersist, useContentStore } from '@/lib/contentStore'
 import {
   flushPendingSiteConfigState,
+  getAppliedRemoteSiteConfigPayload,
+  hasLoadedRemoteSiteConfig,
+  isApplyingRemoteSiteConfig,
   scheduleSiteConfigStateUpsert,
   setSiteConfigCloudWritesAllowed,
 } from '@/lib/siteConfigClient'
+import { isSameSiteConfigContent } from '@/lib/siteConfigVersion'
 
 /** ContentStoreSupabaseSync 첫 fetch 종료 후 true — 그 전 기본값만 upsert하는 레이스 완화 */
 let siteConfigRemoteFetchSettled = false
@@ -19,13 +23,19 @@ let siteConfigWriteEnabled = false
  * @param allowInitialUpsert When false, skip scheduling an upsert (e.g. remote fetch never succeeded —
  * avoids writing bundle defaults over production `site_configs` on slow/offline mobile).
  */
-export function markSiteConfigRemoteFetchSettled(allowInitialUpsert = true): void {
+export function markSiteConfigRemoteFetchSettled(
+  allowInitialUpsert = true,
+  remote?: Record<string, unknown>
+): void {
   if (siteConfigRemoteFetchSettled) return
+  // Stay closed after a failed read so local defaults can never overwrite the cloud copy.
+  if (!allowInitialUpsert) return
   siteConfigRemoteFetchSettled = true
   if (!siteConfigWriteEnabled) return
-  if (!allowInitialUpsert) return
   try {
     const payload = partializedSiteConfigForPersist(useContentStore.getState())
+    // Only persist load-time migrations; an unchanged snapshot needs no write.
+    if (remote && isSameSiteConfigContent(remote, payload)) return
     scheduleSiteConfigStateUpsert(payload)
   } catch (e) {
     console.warn('[siteConfig] initial flush after remote fetch failed', e)
@@ -48,6 +58,8 @@ export default function SiteConfigStoreAutosave() {
     siteConfigWriteEnabled = writesAllowed
     setSiteConfigCloudWritesAllowed(writesAllowed)
     return () => {
+      // Client routing has no pagehide; send any debounced save before leaving.
+      if (writesAllowed) flushPendingSiteConfigState()
       if (siteConfigWriteEnabled === writesAllowed) {
         siteConfigWriteEnabled = false
         // Do not clear the global gate here on every template remount while still logged in —
@@ -57,24 +69,24 @@ export default function SiteConfigStoreAutosave() {
     }
   }, [writesAllowed])
 
-  // 클라이언트 라우팅은 pagehide 가 없어 디바운스 중인 저장이 사라질 수 있음 → 언마운트 시 플러시
-  useEffect(() => {
-    return () => {
-      if (siteConfigWriteEnabled) {
-        flushPendingSiteConfigState()
-      }
-    }
-  }, [])
-
   useEffect(() => {
     if (!writesAllowed) return
     if (!hydrated) return
 
+    let seenRemote = getAppliedRemoteSiteConfigPayload()
+    if (seenRemote) lastJson.current = JSON.stringify(seenRemote)
+
     const unsub = useContentStore.subscribe((state) => {
       if (!siteConfigWriteEnabled) return
       if (!state._hasHydrated) return
-      if (!siteConfigRemoteFetchSettled) return
+      if (!siteConfigRemoteFetchSettled && !hasLoadedRemoteSiteConfig()) return
+      if (isApplyingRemoteSiteConfig()) return
       try {
+        const applied = getAppliedRemoteSiteConfigPayload()
+        if (applied && applied !== seenRemote) {
+          seenRemote = applied
+          lastJson.current = JSON.stringify(applied)
+        }
         const payload = partializedSiteConfigForPersist(state)
         const json = JSON.stringify(payload)
         if (json === lastJson.current) return

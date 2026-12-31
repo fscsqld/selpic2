@@ -62,3 +62,29 @@ export function isCatalogWriteStale(opts: {
   if (!base || !server) return false
   return base !== server
 }
+
+/** Detects changes that matter when deciding whether to replace cached products. */
+export function catalogProductsSignature(
+  list: Array<{
+    id: string
+    updatedAt?: string
+    price?: number
+    inStock?: boolean
+    stockQuantity?: number
+    mixedLabelsSheetBundles?: unknown
+    customizationMode?: string
+    salesMode?: string
+    preorderSoldCount?: number
+  }>
+): string {
+  return list
+    .map((p) => {
+      // Orders bump preorderSoldCount without touching the row's updatedAt.
+      const sold = typeof p.preorderSoldCount === 'number' && p.preorderSoldCount > 0 ? Math.floor(p.preorderSoldCount) : 0
+      return `${p.id}|${p.updatedAt || ''}|${p.price}|${p.inStock ? 1 : 0}|${p.stockQuantity ?? ''}|${
+        p.mixedLabelsSheetBundles ? 1 : 0
+      }|${p.customizationMode || ''}|${p.salesMode || ''}|${sold}`
+    })
+    .sort()
+    .join('||')
+}

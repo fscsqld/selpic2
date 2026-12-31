@@ -104,6 +104,9 @@ export function resolveFooterQuickEditLabel(
   const stored = (findFooterCmsItem(items, `${baseTitle} Label`)?.content || '').trim()
   const url = resolveFooterQuickEditUrl(items, baseTitle, fallbackUrl)
   const raw = stored || fallbackLabel
+  // Optional slots have no default: an empty label hides the link.
+  if (!raw && !fallbackLabel) return ''
+  if (!fallbackLabel) return normalizeCustomDesignFooterLabel(url, raw)
   return normalizeBenefitsFooterLabel(
     url,
     normalizeCustomDesignFooterLabel(url, raw)
@@ -126,8 +129,8 @@ export function prepareStorefrontFooterQuickLinks(
   const out: StorefrontFooterLink[] = []
   for (const link of links) {
     const url = (link.url || '').trim()
+    if (!(link.label || '').trim() || !url) continue
     const label = normalizeCustomDesignFooterLabel(url, link.label)
-    if (!label || !url) continue
     const key = `${label}|${normalizePath(url)}`
     if (seen.has(key)) continue
     seen.add(key)

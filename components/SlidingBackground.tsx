@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useMemo, useCallback } from 'react'
 import { CategoryHeroSlide } from '@/lib/contentStore'
 import { toSameOriginStorefrontMediaUrl } from '@/lib/storefrontMediaProxy'
+import { needsSeparateFadeLayer } from '@/lib/categoryHeroSlideSettings'
 
 function proxySlideSrc(src: string): string {
   const s = (src || '').trim()
@@ -515,6 +516,21 @@ export default function SlidingBackground({ slides, className = '', onSlideChang
               </div>
             )
           }
+        } else if (needsSeparateFadeLayer(effect, opacity)) {
+          return (
+            <div
+              key={slide.id}
+              className="absolute inset-0 transition-opacity duration-1000 ease-in-out"
+              style={{
+                opacity: isCurrentSlide ? opacity : 0,
+                visibility: isCurrentSlide ? 'visible' : 'hidden',
+              }}
+            >
+              <div className="absolute inset-0" style={getAnimationStyle()}>
+                {renderMedia()}
+              </div>
+            </div>
+          )
         } else {
           // Fade, Zoom, Rotate, Blend 효과
           return (

@@ -67,28 +67,37 @@ const LEGACY_PICKUP_DELIVERY_TIMES = [
   'Same day pickup (during business hours)',
 ]
 
-function isLegacyWeekdayClose(hours: StoreDayHours | undefined): boolean {
-  if (!hours || hours.closed) return false
-  const close = String(hours.close || '').trim()
-  return close === '17:00' || close === '5:00 PM' || close === '17:00:00'
+/** Same clock time written in another format ('5:00 PM', '17:00:00') compares equal. */
+function clockKey(value: string | undefined): string {
+  const raw = String(value || '').trim()
+  const h24 = raw.match(/^(\d{1,2}):(\d{2})(?::00)?$/)
+  if (h24) return `${h24[1].padStart(2, '0')}:${h24[2]}`
+  const h12 = raw.match(/^(\d{1,2}):(\d{2})\s*([AP])M$/i)
+  if (!h12) return raw
+  const hour = (Number(h12[1]) % 12) + (h12[3].toUpperCase() === 'P' ? 12 : 0)
+  return `${String(hour).padStart(2, '0')}:${h12[2]}`
 }
 
-function isLegacySaturdayHours(hours: StoreDayHours | undefined): boolean {
+function isOpenFromNineUntil(hours: StoreDayHours | undefined, close: string): boolean {
   if (!hours || hours.closed) return false
-  const close = String(hours.close || '').trim()
-  return close === '13:00' || close === '1:00 PM' || close === '13:00:00'
+  return clockKey(hours.open) === '09:00' && clockKey(hours.close) === close
 }
 
-/** Upgrade the old 9–5 / Sat 9–1 pickup hours to the Google listing. */
+/**
+ * Upgrade the old seeded week (Mon–Fri 9–5, Sat 9–1, Sun closed) to the Google listing.
+ * Only that exact full week is migrated, so admin edits to any day are kept.
+ */
 export function migrateLegacyPickupBusinessHours(
   hours?: Partial<Record<keyof typeof DEFAULT_PICKUP_BUSINESS_HOURS, StoreDayHours>> | null
 ): typeof DEFAULT_PICKUP_BUSINESS_HOURS {
   const source = hours && typeof hours === 'object' ? hours : {}
-  const weekdayLegacy = (['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] as const).some(
-    (day) => isLegacyWeekdayClose(source[day])
-  )
-  const saturdayLegacy = isLegacySaturdayHours(source.saturday)
-  if (!weekdayLegacy && !saturdayLegacy) {
+  const isLegacyWeek =
+    (['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] as const).every((day) =>
+      isOpenFromNineUntil(source[day], '17:00')
+    ) &&
+    isOpenFromNineUntil(source.saturday, '13:00') &&
+    source.sunday?.closed === true
+  if (!isLegacyWeek) {
     return {
       monday: source.monday || DEFAULT_PICKUP_BUSINESS_HOURS.monday,
       tuesday: source.tuesday || DEFAULT_PICKUP_BUSINESS_HOURS.tuesday,
@@ -148,7 +157,7 @@ export function migrateLegacyContactHoursContentItems<
   return items.map((item) => {
     if (item?.section !== 'refund' || item?.title !== 'Contact Hours') return item
     const content = String(item.content || '').trim()
-    if (!LEGACY_CONTACT_HOURS.includes(content) && !/10\s*am\s*[–-]\s*5\s*pm/i.test(content)) {
+    if (!LEGACY_CONTACT_HOURS.includes(content)) {
       return item
     }
     return { ...item, content: STORE_HOURS_CUSTOMER_SERVICE }

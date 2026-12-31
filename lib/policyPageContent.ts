@@ -124,6 +124,132 @@ export const REFUND_TITLE_ALIASES: Record<string, string> = {
   'Section 5 목록': 'Section 5 List',
 }
 
+export type PolicySection = 'privacy' | 'terms' | 'refund'
+
+const POLICY_ALIASES: Record<PolicySection, Record<string, string>> = {
+  privacy: PRIVACY_TITLE_ALIASES,
+  terms: TERMS_TITLE_ALIASES,
+  refund: REFUND_TITLE_ALIASES,
+}
+
+export function isPolicySection(section: unknown): section is PolicySection {
+  return section === 'privacy' || section === 'terms' || section === 'refund'
+}
+
+type PolicyRow = {
+  section?: string
+  title?: string
+  content?: string
+  order?: number
+  isActive?: boolean
+  updatedAt?: Date | string
+}
+
+const titleKey = (title: unknown) => String(title ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+const hasContent = (row: PolicyRow) => row.content != null && String(row.content).trim() !== ''
+const updatedMs = (row: PolicyRow) => (row.updatedAt ? new Date(row.updatedAt).getTime() || 0 : 0)
+
+const canonicalByKey = new Map<PolicySection, Map<string, string>>(
+  (Object.keys(POLICY_ALIASES) as PolicySection[]).map((section) => [
+    section,
+    new Map(Object.values(POLICY_ALIASES[section]).map((title) => [titleKey(title), title])),
+  ])
+)
+
+/** Stored English title for a policy field, whatever alias or casing is given. */
+export function canonicalPolicyTitle(section: PolicySection, title: string): string {
+  const mapped = POLICY_ALIASES[section][title] ?? title
+  return canonicalByKey.get(section)?.get(titleKey(mapped)) ?? mapped.trim()
+}
+
+/** Rows for one field, best write target first: exact canonical title, then lowest order. */
+function policyRowsFor<T extends PolicyRow>(items: T[], section: PolicySection, canonical: string): T[] {
+  const key = titleKey(canonical)
+  return items
+    .filter((i) => i && (i.section === undefined || i.section === section) && titleKey(i.title) === key)
+    .sort(
+      (a, b) =>
+        Number(b.title === canonical) - Number(a.title === canonical) ||
+        (Number(a.order) || 0) - (Number(b.order) || 0)
+    )
+}
+
+/** Older Quick Edit saved copies such as "Terms and Conditions subtitle"; the latest edit wins. */
+function newestPolicyRow<T extends PolicyRow>(rows: T[]): T | undefined {
+  let best: T | undefined
+  for (const row of rows) {
+    if (row.isActive === false || !hasContent(row)) continue
+    if (!best || updatedMs(row) > updatedMs(best)) best = row
+  }
+  return best
+}
+
+function legacyPolicyRow<T extends PolicyRow>(items: T[], section: PolicySection, canonical: string): T | undefined {
+  const aliases = POLICY_ALIASES[section]
+  return items.find(
+    (i) =>
+      i &&
+      (i.section === undefined || i.section === section) &&
+      i.isActive !== false &&
+      aliases[String(i.title)] === canonical &&
+      hasContent(i)
+  )
+}
+
+/** The row the public page shows for this field. */
+export function findPolicyContent<T extends PolicyRow>(
+  items: T[] | null | undefined,
+  section: PolicySection,
+  title: string
+): T | undefined {
+  const list = Array.isArray(items) ? items : []
+  const canonical = canonicalPolicyTitle(section, title)
+  return newestPolicyRow(policyRowsFor(list, section, canonical)) ?? legacyPolicyRow(list, section, canonical)
+}
+
+/** Row Quick Edit should overwrite, so saving never adds a second copy of a field. */
+export function findPolicyContentForEdit<T extends PolicyRow>(
+  items: T[] | null | undefined,
+  section: PolicySection,
+  title: string
+): T | undefined {
+  const list = Array.isArray(items) ? items : []
+  const rows = policyRowsFor(list, section, canonicalPolicyTitle(section, title))
+  return rows.find((r) => r.isActive !== false) ?? findPolicyContent(list, section, title) ?? rows[0]
+}
+
+export function createPolicySectionGetter(items: PolicyRow[], section: PolicySection) {
+  return (title: string): string => String(findPolicyContent(items, section, title)?.content ?? '')
+}
+
+/**
+ * Fold duplicate copies of a policy field into one row, keeping the latest content.
+ * Groups with a deactivated row are left alone so Admin choices stay intact.
+ */
+export function mergeDuplicatePolicyContentItems<T extends PolicyRow>(items: T[]): T[] {
+  if (!Array.isArray(items) || items.length === 0) return items
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    if (!item || !isPolicySection(item.section) || !titleKey(item.title)) continue
+    const key = `${item.section}\u0000${titleKey(item.title)}`
+    groups.set(key, [...(groups.get(key) || []), item])
+  }
+  const replaced = new Map<T, T>()
+  const dropped = new Set<T>()
+  for (const group of groups.values()) {
+    if (group.length < 2 || group.some((r) => r.isActive === false)) continue
+    const section = group[0].section as PolicySection
+    const rows = policyRowsFor(group, section, canonicalPolicyTitle(section, String(group[0].title)))
+    const winner = newestPolicyRow(rows)
+    if (!winner) continue
+    const [keeper, ...rest] = rows
+    if (winner !== keeper) replaced.set(keeper, { ...keeper, content: winner.content, updatedAt: winner.updatedAt })
+    for (const row of rest) dropped.add(row)
+  }
+  if (dropped.size === 0) return items
+  return items.filter((i) => !dropped.has(i)).map((i) => replaced.get(i) ?? i)
+}
+
 type RefundPolicyContentRow = {
   id?: string
   section?: string

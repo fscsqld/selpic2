@@ -482,7 +482,7 @@ export const permissionDescriptions: Record<string, PermissionDescription> = {
   'system:admin': {
     permission: 'system:admin',
     name: 'System Management',
-    description: 'Full Admin Settings — store currency/timezone, media watermark, activity log, and sessions.',
+    description: 'Full Admin Settings — admin display currency/timezone, media watermark, activity log, and sessions.',
     category: 'System Management',
     accessiblePages: ['/admin/settings'],
   },

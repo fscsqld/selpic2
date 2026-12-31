@@ -6,7 +6,7 @@ import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefr
 import { Package, Star, Heart, Users, Award, Globe, ArrowRight, Zap, Target, Shield } from 'lucide-react'
 import Link from 'next/link'
 import { COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
-import { createAboutContentGetter, resolveAboutLinkUrl } from '@/lib/aboutPageContent'
+import { createAboutContentGetter, resolveAboutLinkUrl, resolveAboutSecondaryButton } from '@/lib/aboutPageContent'
 
 export default function AboutClient({
   initialContent = [],
@@ -23,6 +23,16 @@ export default function AboutClient({
   )
   const getContent = createAboutContentGetter(aboutContent)
   const getLinkUrl = (title: string, defaultUrl: string) => resolveAboutLinkUrl(aboutContent, title, defaultUrl)
+  const heroSecondary = resolveAboutSecondaryButton(
+    aboutContent,
+    'Hero Customize Button',
+    getLinkUrl('Hero Browse Button Link', '/stickers')
+  )
+  const ctaSecondary = resolveAboutSecondaryButton(
+    aboutContent,
+    'CTA Start Creating Button',
+    getLinkUrl('CTA Browse Products Button Link', '/hot-goods')
+  )
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-white to-teal-50">
@@ -58,6 +68,14 @@ export default function AboutClient({
               <span className="relative z-10">{getContent('Hero Browse Button') || 'Sticker Products'}</span>
               <div className="absolute inset-0 bg-gradient-to-r from-emerald-600 to-teal-600 rounded-full opacity-0 group-hover:opacity-10 transition-opacity duration-300"></div>
             </Link>
+            {heroSecondary && (
+              <Link
+                href={heroSecondary.href}
+                className="border-2 border-white/70 text-white px-8 py-[14px] rounded-full font-medium text-lg hover:bg-white/10 hover:border-white transition-all duration-300 hover:scale-105"
+              >
+                {heroSecondary.label}
+              </Link>
+            )}
           </div>
         </div>
       </section>
@@ -284,6 +302,14 @@ export default function AboutClient({
             >
               {getContent('CTA Browse Products Button') || 'Hot Products'}
             </Link>
+            {ctaSecondary && (
+              <Link
+                href={ctaSecondary.href}
+                className="border-2 border-white bg-white text-emerald-900 hover:bg-emerald-50 hover:border-emerald-50 font-medium py-4 px-8 rounded-lg transition-all duration-300 hover:scale-105"
+              >
+                {ctaSecondary.label}
+              </Link>
+            )}
           </div>
           <p className="text-emerald-200/90 text-[11px] mt-8 whitespace-pre-line">{COMPANY_LEGAL_LINE}</p>
         </div>

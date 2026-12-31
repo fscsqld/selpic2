@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plus, Edit, Trash2, GripVertical } from 'lucide-react'
 import { validateAndFixUrl } from '../utils'
 import { SidebarMenuItem } from '@/lib/contentStore'
+import { sortCmsItemsByOrder } from '@/lib/cmsAdminGuards'
 
 interface SidebarMenuManagerProps {
   sidebarMenuItems: SidebarMenuItem[]
@@ -13,13 +14,15 @@ interface SidebarMenuManagerProps {
 }
 
 export default function SidebarMenuManager({
-  sidebarMenuItems,
+  sidebarMenuItems: storedMenuItems,
   onAddMenuItem,
   onUpdateMenuItem,
   onDeleteMenuItem,
   onReorderMenuItem,
   showNotification
 }: SidebarMenuManagerProps) {
+  // Same order as the storefront drawer; the store reorder also works on this sorted list.
+  const sidebarMenuItems = sortCmsItemsByOrder(storedMenuItems)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
@@ -56,7 +59,7 @@ export default function SidebarMenuManager({
         type: 'link',
         url: '',
         icon: 'Home',
-        order: sidebarMenuItems.length + 1,
+        order: Math.max(sidebarMenuItems.length, ...sidebarMenuItems.map((item) => item.order || 0)) + 1,
         isActive: true,
         isComingSoon: false
       })
@@ -303,7 +306,7 @@ export default function SidebarMenuManager({
                     setFormData({ ...formData, url })
                   }}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
-                  placeholder={formData.type === 'link' ? '/stamp or https://example.com' : formData.type === 'scroll' ? '#section-id' : '#'}
+                  placeholder={formData.type === 'link' ? '/stickers or https://example.com' : formData.type === 'scroll' ? '#section-id' : '#'}
                   required
                 />
                 {formData.url && (formData.url.includes('#app/') || formData.url.includes('/page.tsx')) && (

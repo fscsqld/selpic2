@@ -82,3 +82,55 @@ export function migrateSubcategoryLinkUrls<T extends SubcategoryItem>(items: T[]
     } as T
   })
 }
+
+/** Page title saved when the admin leaves Page Title blank. Only sticker collections get a suffix. */
+export function defaultSubcategoryPageTitle(category: SubcategoryParent, title: string): string {
+  return category === 'stickers' ? `${title} Stickers` : title
+}
+
+/** The storefront shows the image whenever one is stored, so choosing Emoji must drop it. */
+export function subcategoryImageForIconType(iconType: 'emoji' | 'image', imageUrl: string | undefined): string {
+  return iconType === 'emoji' ? '' : imageUrl || ''
+}
+
+/**
+ * Explains why an admin-entered link would be rewritten on save. Returns null when it is usable.
+ * Blank is allowed: the link is generated from the title.
+ */
+export function validateSubcategoryLinkUrl(category: SubcategoryParent, linkUrl: string): string | null {
+  const raw = (linkUrl || '').trim()
+  if (!raw) return null
+  if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(raw)) {
+    return 'External links are not supported here. Use a page on this site.'
+  }
+  if (category !== 'stickers') return null
+  if (/[?#]/.test(raw)) {
+    return 'Query strings and anchors (? or #) are not supported. Use /stickers/your-collection.'
+  }
+  const path = (raw.startsWith('/') ? raw : `/${raw}`).replace(/\/+$/, '')
+  if (path === '/stickers') return null
+  const match = path.match(/^\/stickers\/([^/]+)$/)
+  if (!match || !toStickersSubcategorySlug(match[1])) {
+    return 'Sticker subcategories can only link to /stickers or /stickers/your-collection.'
+  }
+  return null
+}
+
+/** Another subcategory already using the link this one would get, if any. */
+export function findSubcategoryLinkConflict<T extends { id?: string; title?: string; linkUrl?: string }>(
+  category: SubcategoryParent,
+  title: string,
+  linkUrl: string,
+  siblings: readonly T[],
+  currentId?: string
+): { href: string; title: string } | null {
+  if (category !== 'stickers' || (!(title || '').trim() && !(linkUrl || '').trim())) return null
+  const href = normalizeSubcategoryLinkUrl(category, title || '', linkUrl || '')
+  if (!href || href === '/stickers') return null
+  const other = siblings.find(
+    (item) =>
+      item.id !== currentId &&
+      getStickersSubcategoryHref({ title: item.title || '', linkUrl: item.linkUrl || '' }) === href
+  )
+  return other ? { href, title: other.title || '' } : null
+}

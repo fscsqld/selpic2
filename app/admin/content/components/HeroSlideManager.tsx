@@ -4,6 +4,8 @@ import { HeroSlide } from '@/lib/contentStore'
 import CharcoalLeftHeroCopy from '@/components/CharcoalLeftHeroCopy'
 import { isHomeHeroCharcoalLeft, resolveHomeHeroTextOverlay } from '@/lib/homeHeroTextOverlay'
 import MediaUpload from '@/components/MediaUpload'
+import { lastCmsItemDeleteBlockMessage, sortHeroSlidesByOrder } from '@/lib/cmsAdminGuards'
+import { heroEventDateToInput, heroEventEndFromInput, heroEventStartFromInput } from '@/lib/heroEventDates'
 import { Swiper, SwiperSlide } from 'swiper/react'
 import { EffectFade, Autoplay, Navigation, Pagination } from 'swiper/modules'
 import 'swiper/css'
@@ -27,7 +29,7 @@ interface HeroSlideManagerProps {
 }
 
 export default function HeroSlideManager({
-  heroSlides,
+  heroSlides: storedHeroSlides,
   heroSlideTemplates = [],
   onAddSlide,
   onUpdateSlide,
@@ -39,6 +41,9 @@ export default function HeroSlideManager({
   onDeleteTemplate,
   showNotification
 }: HeroSlideManagerProps) {
+  // Same order as the homepage; the store reorder also works on this sorted list.
+  const heroSlides = useMemo(() => sortHeroSlidesByOrder(storedHeroSlides), [storedHeroSlides])
+  const nextOrder = Math.max(heroSlides.length, ...heroSlides.map((slide) => slide.order || 0)) + 1
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false)
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false)
@@ -321,7 +326,7 @@ export default function HeroSlideManager({
           textOverlay: template.slideData.textOverlay,
         }),
         color: template.slideData.color || 'blue',
-        order: heroSlides.length + 1,
+        order: nextOrder,
         isActive: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -342,12 +347,12 @@ export default function HeroSlideManager({
           textOverlay: template.slideData.textOverlay,
         }),
         color: template.slideData.color || 'blue',
-        order: heroSlides.length + 1,
+        order: nextOrder,
         isActive: true,
         linkUrl: template.slideData.linkUrl || '',
         isEventBanner: template.slideData.isEventBanner || false,
-        eventStartDate: template.slideData.eventStartDate ? new Date(template.slideData.eventStartDate).toISOString().split('T')[0] : '',
-        eventEndDate: template.slideData.eventEndDate ? new Date(template.slideData.eventEndDate).toISOString().split('T')[0] : ''
+        eventStartDate: heroEventDateToInput(template.slideData.eventStartDate),
+        eventEndDate: heroEventDateToInput(template.slideData.eventEndDate)
       })
       // Fallback Image 입력 방식 자동 감지
       if (templateFallbackImage) {
@@ -373,8 +378,8 @@ export default function HeroSlideManager({
         isActive: slide.isActive,
         linkUrl: slide.linkUrl || '',
         isEventBanner: slide.isEventBanner || false,
-        eventStartDate: slide.eventStartDate ? new Date(slide.eventStartDate).toISOString().split('T')[0] : '',
-        eventEndDate: slide.eventEndDate ? new Date(slide.eventEndDate).toISOString().split('T')[0] : ''
+        eventStartDate: heroEventDateToInput(slide.eventStartDate),
+        eventEndDate: heroEventDateToInput(slide.eventEndDate)
       })
       // Fallback Image 입력 방식 자동 감지
       if (slideFallbackImage) {
@@ -395,7 +400,7 @@ export default function HeroSlideManager({
         subtitle: '',
         textOverlay: 'white-center',
         color: 'pink',
-        order: heroSlides.length + 1,
+        order: nextOrder,
         isActive: true,
         linkUrl: '',
         isEventBanner: false,
@@ -514,7 +519,7 @@ export default function HeroSlideManager({
     const hasExistingFallback = editingSlide?.fallbackImage && editingSlide.fallbackImage.trim()
     const hasNewFallback = formData.fallbackImage && formData.fallbackImage.trim()
     
-    if (formData.type === 'video' && !hasExistingFallback && !hasNewFallback) {
+    if (formData.type === 'video' && !hasNewFallback) {
       const errorMessage = 'Please set a fallback image for video content.'
       setModalError(errorMessage) // 🆕 모달 내부에 오류 메시지 표시
       showNotification('error', errorMessage)
@@ -558,14 +563,13 @@ export default function HeroSlideManager({
         }
         
         // 🆕 formData를 완전한 객체로 변환하여 전달
-        // fallback 이미지가 없으면 기존 fallback 이미지 유지
         const { eventStartDate: evStart, eventEndDate: evEnd, ...formRest } = formData
         const updateData: Partial<HeroSlide> = {
           ...formRest,
-          fallbackImage: formData.fallbackImage.trim() || editingSlide.fallbackImage || '',
+          fallbackImage: formData.fallbackImage.trim(),
           updatedAt: new Date(),
-          eventStartDate: evStart ? new Date(evStart) : undefined,
-          eventEndDate: evEnd ? new Date(evEnd) : undefined
+          eventStartDate: heroEventStartFromInput(evStart),
+          eventEndDate: heroEventEndFromInput(evEnd)
         }
         
         // 🆕 모달을 먼저 닫아서 상태 업데이트로 인한 리렌더링 시 모달이 다시 열리지 않도록 함
@@ -611,8 +615,8 @@ export default function HeroSlideManager({
         const { eventStartDate: addStart, eventEndDate: addEnd, ...addRest } = formData
         onAddSlide({
           ...addRest,
-          eventStartDate: addStart ? new Date(addStart) : undefined,
-          eventEndDate: addEnd ? new Date(addEnd) : undefined
+          eventStartDate: heroEventStartFromInput(addStart),
+          eventEndDate: heroEventEndFromInput(addEnd)
         })
         showNotification('success', isFromTemplate ? 'Slide created from template successfully!' : 'New slide added successfully!')
       } catch (error) {
@@ -624,6 +628,11 @@ export default function HeroSlideManager({
   }
 
   const handleDelete = (id: string) => {
+    const blocked = lastCmsItemDeleteBlockMessage(heroSlides.length, 'slide')
+    if (blocked) {
+      showNotification('error', blocked)
+      return
+    }
     if (confirm('Are you sure you want to delete this slide?')) {
       onDeleteSlide(id)
       showNotification('success', 'Slide deleted successfully.')
@@ -764,9 +773,11 @@ export default function HeroSlideManager({
               <div className="flex-1">
                 <div className="flex items-center space-x-2">
                   <span className="font-medium text-blue-900">{slide.title || 'No Title'}</span>
-                  <span className={`px-2 py-1 text-xs font-semibold rounded-full ${getColorClass(slide.color)}`}>
-                    {slide.color}
-                  </span>
+                  {!isHomeHeroCharcoalLeft(slide) && (
+                    <span className={`px-2 py-1 text-xs font-semibold rounded-full ${getColorClass(slide.color)}`}>
+                      {slide.color}
+                    </span>
+                  )}
                   <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
                     slide.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
                   }`}>
@@ -957,6 +968,8 @@ export default function HeroSlideManager({
                 </div>
               </div>
 
+              {/* The charcoal layout has no color overlay; the stored color is kept. */}
+              {!isHomeHeroCharcoalLeft(formData) && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Color Theme
@@ -974,6 +987,7 @@ export default function HeroSlideManager({
                   <option value="yellow">Yellow</option>
                 </select>
               </div>
+              )}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -1101,11 +1115,6 @@ export default function HeroSlideManager({
                           checked={fallbackImageInputMethod === 'upload'}
                           onChange={(e) => {
                             setFallbackImageInputMethod('upload')
-                            // URL 입력 방식에서 업로드로 전환 시 URL 필드 비우기 (선택사항)
-                            if (formData.fallbackImage && !formData.fallbackImage.startsWith('data:') && !formData.fallbackImage.startsWith('blob:')) {
-                              // URL 형식이면 비우기
-                              setFormData({ ...formData, fallbackImage: '' })
-                            }
                           }}
                           className="mr-2"
                         />
@@ -1119,13 +1128,6 @@ export default function HeroSlideManager({
                           checked={fallbackImageInputMethod === 'url'}
                           onChange={(e) => {
                             setFallbackImageInputMethod('url')
-                            if (
-                              formData.fallbackImage &&
-                              (formData.fallbackImage.startsWith('data:') ||
-                                formData.fallbackImage.startsWith('blob:'))
-                            ) {
-                              setFormData({ ...formData, fallbackImage: '' })
-                            }
                           }}
                           className="mr-2"
                         />
@@ -1228,10 +1230,10 @@ export default function HeroSlideManager({
                     value={formData.linkUrl}
                     onChange={(e) => setFormData({ ...formData, linkUrl: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                    placeholder="Enter URL when slide is clicked (e.g., /products, /stickers, /bundle/customize?product=...)"
+                    placeholder="e.g. /stickers, /hot-goods or /bundle/customize?product=..."
                   />
                   <p className="text-xs text-gray-500 mt-1">
-                    URL to navigate when slide is clicked. Leave empty if slide should not be clickable. Supports both absolute URLs (https://...) and relative paths (/bundle/...).
+                    Adds a "Learn More" button on the slide that opens this URL. Only the button is clickable. Leave empty to hide the button. Supports site paths (/stickers) and absolute URLs (https://...).
                   </p>
                 </div>
               )}
@@ -1250,11 +1252,11 @@ export default function HeroSlideManager({
                       className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                     />
                     <label htmlFor="isEventBanner" className="ml-2 text-sm text-gray-700">
-                      Use as event banner (navigate to link on click)
+                      Use as event banner (adds a "Buy Now" button)
                     </label>
                   </div>
                   <p className="text-xs text-gray-500 mt-1 ml-6">
-                    When checked, clicking the banner will navigate to the specified URL. Use this for Bundle product events.
+                    When checked, the slide shows a "Buy Now" button that opens the bundle. Use this for Bundle product events.
                   </p>
                 </div>
 
@@ -1320,7 +1322,7 @@ export default function HeroSlideManager({
                       </div>
                     </div>
                     <p className="text-xs text-gray-500">
-                      When start/end dates are set, the banner shows only during that period. Leave blank to show always.
+                      When start/end dates are set, the banner shows only during that period, through the end of the end date (Brisbane time). Leave blank to show always.
                     </p>
                   </div>
                 )}
@@ -1372,11 +1374,12 @@ export default function HeroSlideManager({
                           fallbackImage: formData.fallbackImage,
                           title: formData.title,
                           subtitle: formData.subtitle,
+                          textOverlay: formData.textOverlay,
                           color: formData.color,
                           linkUrl: formData.linkUrl,
                           isEventBanner: formData.isEventBanner,
-                          eventStartDate: formData.eventStartDate ? new Date(formData.eventStartDate) : undefined,
-                          eventEndDate: formData.eventEndDate ? new Date(formData.eventEndDate) : undefined
+                          eventStartDate: heroEventStartFromInput(formData.eventStartDate),
+                          eventEndDate: heroEventEndFromInput(formData.eventEndDate)
                         } : {
                           id: `temp-${Date.now()}`,
                           type: formData.type,
@@ -1384,6 +1387,7 @@ export default function HeroSlideManager({
                           fallbackImage: formData.fallbackImage,
                           title: formData.title,
                           subtitle: formData.subtitle,
+                          textOverlay: formData.textOverlay,
                           color: formData.color,
                           order: formData.order,
                           isActive: formData.isActive,
@@ -1391,8 +1395,8 @@ export default function HeroSlideManager({
                           updatedAt: new Date(),
                           linkUrl: formData.linkUrl,
                           isEventBanner: formData.isEventBanner,
-                          eventStartDate: formData.eventStartDate ? new Date(formData.eventStartDate) : undefined,
-                          eventEndDate: formData.eventEndDate ? new Date(formData.eventEndDate) : undefined
+                          eventStartDate: heroEventStartFromInput(formData.eventStartDate),
+                          eventEndDate: heroEventEndFromInput(formData.eventEndDate)
                         }
                         setEditingSlide(currentSlide)
                         setTemplateFormData({
@@ -1612,8 +1616,8 @@ export default function HeroSlideManager({
                               color: template.slideData.color,
                               linkUrl: template.slideData.linkUrl || '',
                               isEventBanner: template.slideData.isEventBanner || false,
-                              eventStartDate: template.slideData.eventStartDate ? new Date(template.slideData.eventStartDate).toISOString().split('T')[0] : '',
-                              eventEndDate: template.slideData.eventEndDate ? new Date(template.slideData.eventEndDate).toISOString().split('T')[0] : ''
+                              eventStartDate: heroEventDateToInput(template.slideData.eventStartDate),
+                              eventEndDate: heroEventDateToInput(template.slideData.eventEndDate)
                             }
                           })
                           setIsEditTemplateModalOpen(true)
@@ -1783,6 +1787,7 @@ export default function HeroSlideManager({
                   fallbackImage: editingSlide.fallbackImage,
                   title: editingSlide.title || '',
                   subtitle: editingSlide.subtitle || '',
+                  textOverlay: resolveHomeHeroTextOverlay(editingSlide),
                   color: editingSlide.color,
                   linkUrl: editingSlide.linkUrl,
                   isEventBanner: editingSlide.isEventBanner || false,
@@ -1794,11 +1799,12 @@ export default function HeroSlideManager({
                   fallbackImage: formData.fallbackImage,
                   title: formData.title || '',
                   subtitle: formData.subtitle || '',
+                  textOverlay: formData.textOverlay,
                   color: formData.color,
                   linkUrl: formData.linkUrl,
                   isEventBanner: formData.isEventBanner || false,
-                  eventStartDate: formData.eventStartDate ? new Date(formData.eventStartDate) : undefined,
-                  eventEndDate: formData.eventEndDate ? new Date(formData.eventEndDate) : undefined
+                  eventStartDate: heroEventStartFromInput(formData.eventStartDate),
+                  eventEndDate: heroEventEndFromInput(formData.eventEndDate)
                 }
                 
                 if (!onSaveTemplate) {
@@ -1963,11 +1969,12 @@ export default function HeroSlideManager({
                     fallbackImage: editTemplateFormData.slideData.fallbackImage,
                     title: editTemplateFormData.slideData.title,
                     subtitle: editTemplateFormData.slideData.subtitle,
+                    textOverlay: editingTemplate.slideData?.textOverlay,
                     color: editTemplateFormData.slideData.color,
                     linkUrl: editTemplateFormData.slideData.linkUrl,
                     isEventBanner: editTemplateFormData.slideData.isEventBanner,
-                    eventStartDate: editTemplateFormData.slideData.eventStartDate ? new Date(editTemplateFormData.slideData.eventStartDate) : undefined,
-                    eventEndDate: editTemplateFormData.slideData.eventEndDate ? new Date(editTemplateFormData.slideData.eventEndDate) : undefined
+                    eventStartDate: heroEventStartFromInput(editTemplateFormData.slideData.eventStartDate),
+                    eventEndDate: heroEventEndFromInput(editTemplateFormData.slideData.eventEndDate)
                   }
                 })
                 showNotification('success', 'Template updated successfully!')
@@ -2064,6 +2071,7 @@ export default function HeroSlideManager({
                       </select>
                     </div>
 
+                    {!isHomeHeroCharcoalLeft(editingTemplate?.slideData || {}) && (
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Color</label>
                       <select
@@ -2081,6 +2089,7 @@ export default function HeroSlideManager({
                         <option value="green">Green</option>
                       </select>
                     </div>
+                    )}
                   </div>
 
                   <div>
@@ -2154,6 +2163,7 @@ export default function HeroSlideManager({
                   fallbackImage: previewTemplate.slideData.fallbackImage,
                   title: previewTemplate.slideData.title,
                   subtitle: previewTemplate.slideData.subtitle,
+                  textOverlay: previewTemplate.slideData.textOverlay,
                   color: previewTemplate.slideData.color,
                   order: 1,
                   isActive: true,

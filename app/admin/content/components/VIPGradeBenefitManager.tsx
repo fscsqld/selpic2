@@ -8,6 +8,17 @@ import { useStore } from '@/lib/store'
 import { calculateUserTotalSales } from '@/lib/userGradeUtils'
 import GradeBadge from '@/components/GradeBadge'
 import { adminVipGradeLabel } from '@/lib/adminVipGradeLabel'
+import { findConflictingVipBenefit, vipMaxAmountForSave } from '@/lib/checkout/checkoutAdminGuards'
+import { defaultVipMarketSDiscount } from '@/lib/checkout/vipCheckoutDiscount'
+import {
+  formatWindowDate,
+  fromDateInputValue,
+  isWithinDateWindow,
+  toDateInputValue,
+} from '@/lib/checkout/brisbaneDateWindow'
+
+const DUPLICATE_BENEFIT_MESSAGE =
+  'This grade already has an active benefit. Edit or deactivate that benefit first, or save this one as inactive.'
 
 export default function VIPGradeBenefitManager() {
   const {
@@ -42,6 +53,10 @@ export default function VIPGradeBenefitManager() {
   }
 
   const handleSave = (formData: any) => {
+    if (findConflictingVipBenefit(vipGradeBenefits, formData, editingBenefit?.id)) {
+      alert(DUPLICATE_BENEFIT_MESSAGE)
+      return
+    }
     // VIP Grade Benefit 저장
     if (editingBenefit) {
       updateVIPGradeBenefit(editingBenefit.id, formData)
@@ -57,7 +72,7 @@ export default function VIPGradeBenefitManager() {
         // 기존 Config 업데이트
         updateVIPGradeConfig(existingConfig.id, {
           minAmount: formData.minAmount !== undefined ? formData.minAmount : existingConfig.minAmount,
-          maxAmount: formData.maxAmount !== undefined ? formData.maxAmount : existingConfig.maxAmount,
+          maxAmount: vipMaxAmountForSave(formData.maxAmount),
           name: formData.gradeName || existingConfig.name,
           nameEn: formData.gradeName || existingConfig.nameEn
         })
@@ -70,7 +85,7 @@ export default function VIPGradeBenefitManager() {
           minAmount: formData.minAmount || 0,
           maxAmount: formData.maxAmount,
           color: ['gray', 'silver', 'gold', 'black', 'purple'][formData.gradeCode] || 'gray',
-          benefits: formData.additionalBenefits?.split('\n').filter((b: string) => b.trim()) || [],
+          benefits: Array.isArray(formData.additionalBenefits) ? formData.additionalBenefits : [],
           isActive: true
         })
       }
@@ -101,12 +116,15 @@ export default function VIPGradeBenefitManager() {
     return grade ? adminVipGradeLabel(grade) : `Grade ${gradeCode}`
   }
 
-  const isEventActive = (benefit: VIPGradeBenefit) => {
-    if (!benefit.eventStartDate || !benefit.eventEndDate) return false
-    const now = new Date()
-    const start = new Date(benefit.eventStartDate)
-    const end = new Date(benefit.eventEndDate)
-    return now >= start && now <= end
+  const isEventActive = (benefit: VIPGradeBenefit) =>
+    isWithinDateWindow(benefit.eventStartDate, benefit.eventEndDate)
+
+  const handleActivate = (benefit: VIPGradeBenefit) => {
+    if (findConflictingVipBenefit(vipGradeBenefits, { gradeCode: benefit.gradeCode, isActive: true }, benefit.id)) {
+      alert(DUPLICATE_BENEFIT_MESSAGE)
+      return
+    }
+    toggleVIPGradeBenefitActive(benefit.id)
   }
 
   // 등급별 통계 계산
@@ -422,7 +440,7 @@ export default function VIPGradeBenefitManager() {
                         <div className="text-xs font-medium text-purple-700 mb-1">{benefit.eventName}</div>
                         {benefit.eventStartDate && benefit.eventEndDate && (
                           <div className="text-xs text-gray-500">
-                            {new Date(benefit.eventStartDate).toLocaleDateString()} - {new Date(benefit.eventEndDate).toLocaleDateString()}
+                            {formatWindowDate(benefit.eventStartDate)} - {formatWindowDate(benefit.eventEndDate)}
                           </div>
                         )}
                         {benefit.eventDiscountPercentage !== undefined && (
@@ -472,7 +490,7 @@ export default function VIPGradeBenefitManager() {
                     <div className="text-xs text-gray-500">Grade Code: {benefit.gradeCode}</div>
                   </div>
                   <button
-                    onClick={() => toggleVIPGradeBenefitActive(benefit.id)}
+                    onClick={() => handleActivate(benefit)}
                     className="text-gray-400 hover:text-gray-600"
                     title="Activate"
                   >
@@ -555,7 +573,7 @@ function VIPGradeBenefitForm({
   onSave: (data: any) => void
   onCancel: () => void
 }) {
-  const { getActiveVIPGradeConfigs, vipGradeConfigs } = useContentStore()
+  const { getActiveVIPGradeConfigs, vipGradeConfigs, vipGradeBenefits } = useContentStore()
   
   // 모든 등급을 포함하도록: 기본값을 기반으로 하고 vipGradeConfigs에 있는 것들로 업데이트
   // 비활성화된 등급도 포함하여 드롭다운에 표시
@@ -603,11 +621,15 @@ function VIPGradeBenefitForm({
   }
   
   const allGradeConfigs = getAllGradeConfigsForForm()
-  const existingConfig = benefit ? allGradeConfigs.find(g => g.code === benefit.gradeCode) : null
+  // New benefits start on a free grade with that grade's saved criteria.
+  const existingConfig = benefit
+    ? allGradeConfigs.find(g => g.code === benefit.gradeCode)
+    : allGradeConfigs.find(g => !findConflictingVipBenefit(vipGradeBenefits, { gradeCode: g.code, isActive: true })) ||
+      allGradeConfigs[0]
 
   const [formData, setFormData] = useState({
-    gradeCode: benefit?.gradeCode ?? 0,
-    gradeName: benefit?.gradeName ?? '',
+    gradeCode: benefit?.gradeCode ?? existingConfig?.code ?? 0,
+    gradeName: benefit?.gradeName ?? (!benefit && existingConfig ? adminVipGradeLabel(existingConfig) : ''),
     // Grade Criteria (from VIPGradeConfig)
     minAmount: existingConfig?.minAmount ?? 0,
     maxAmount: existingConfig?.maxAmount ?? undefined,
@@ -618,8 +640,8 @@ function VIPGradeBenefitForm({
     minPurchaseAmount: benefit?.minPurchaseAmount ?? undefined,
     // Event Benefits
     eventName: benefit?.eventName ?? '',
-    eventStartDate: benefit?.eventStartDate ? new Date(benefit.eventStartDate).toISOString().split('T')[0] : '',
-    eventEndDate: benefit?.eventEndDate ? new Date(benefit.eventEndDate).toISOString().split('T')[0] : '',
+    eventStartDate: toDateInputValue(benefit?.eventStartDate),
+    eventEndDate: toDateInputValue(benefit?.eventEndDate),
     eventDiscountPercentage: benefit?.eventDiscountPercentage ?? undefined,
     eventFreeShipping: benefit?.eventFreeShipping ?? undefined,
     eventMaxDiscountAmount: benefit?.eventMaxDiscountAmount ?? undefined,
@@ -684,8 +706,9 @@ function VIPGradeBenefitForm({
       ...formData,
       maxDiscountAmount: formData.maxDiscountAmount || undefined,
       minPurchaseAmount: formData.minPurchaseAmount || undefined,
-      eventStartDate: formData.eventStartDate ? new Date(formData.eventStartDate) : undefined,
-      eventEndDate: formData.eventEndDate ? new Date(formData.eventEndDate) : undefined,
+      maxAmount: vipMaxAmountForSave(formData.maxAmount),
+      eventStartDate: formData.eventStartDate ? fromDateInputValue(formData.eventStartDate, benefit?.eventStartDate) : undefined,
+      eventEndDate: formData.eventEndDate ? fromDateInputValue(formData.eventEndDate, benefit?.eventEndDate) : undefined,
       eventDiscountPercentage: formData.eventDiscountPercentage || undefined,
       eventFreeShipping: formData.eventFreeShipping !== undefined ? formData.eventFreeShipping : undefined,
       eventMaxDiscountAmount: formData.eventMaxDiscountAmount || undefined,
@@ -715,7 +738,7 @@ function VIPGradeBenefitForm({
               gradeCode: code,
               gradeName: grade ? adminVipGradeLabel(grade) : '',
               minAmount: grade?.minAmount ?? formData.minAmount,
-              maxAmount: grade?.maxAmount ?? formData.maxAmount
+              maxAmount: grade ? vipMaxAmountForSave(grade.maxAmount) : formData.maxAmount
             })
           }}
           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
@@ -737,6 +760,7 @@ function VIPGradeBenefitForm({
         </h4>
         <p className="text-xs text-gray-500 mb-4">
           Set the minimum and maximum cumulative sales amounts required for customers to achieve this VIP grade.
+          If there is a gap between grades, customers keep the highest grade whose minimum they have reached.
         </p>
         
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -822,6 +846,11 @@ function VIPGradeBenefitForm({
               />
               <span className="text-sm text-gray-700">Enable free shipping for this grade</span>
             </label>
+            <p className="mt-1 text-xs text-gray-500">
+              Covers up to the regular tracked price for each cart: Tracked Letter for letter orders, Parcel Post
+              for parcel orders. Customers pay the difference for higher-priced options. At the free shipping
+              threshold, the lower price applies.
+            </p>
           </div>
 
           <div>
@@ -881,6 +910,7 @@ function VIPGradeBenefitForm({
               className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
               placeholder="e.g., Christmas Special Event"
             />
+            <p className="text-xs text-gray-500 mt-1">For admin reference only. Customers do not see this name.</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -908,6 +938,9 @@ function VIPGradeBenefitForm({
               />
             </div>
           </div>
+          <p className="text-xs text-gray-500">
+            Set both dates. The event runs from the start of the first day to the end of the last day (Brisbane time).
+          </p>
 
           {(formData.eventStartDate || formData.eventEndDate) && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-purple-50 border border-purple-200 rounded-lg">
@@ -945,9 +978,10 @@ function VIPGradeBenefitForm({
                     value={formData.eventMaxDiscountAmount || ''}
                     onChange={(e) => setFormData({ ...formData, eventMaxDiscountAmount: e.target.value ? parseFloat(e.target.value) : undefined })}
                     className="w-full pl-8 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
-                    placeholder="No limit"
+                    placeholder="Same as base limit"
                   />
                 </div>
+                <p className="text-xs text-gray-500 mt-1">Replaces the base Max Discount Amount during the event.</p>
               </div>
 
               <div>
@@ -961,7 +995,7 @@ function VIPGradeBenefitForm({
                     onChange={(e) => setFormData({ ...formData, eventFreeShipping: e.target.checked ? true : undefined })}
                     className="w-4 h-4 text-purple-600 border-gray-300 rounded focus:ring-purple-500"
                   />
-                  <span className="text-sm text-gray-700">Override free shipping during event</span>
+                  <span className="text-sm text-gray-700">Give free shipping during the event</span>
                 </label>
               </div>
             </div>
@@ -981,25 +1015,13 @@ function VIPGradeBenefitForm({
           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
           placeholder="e.g.,&#10;Special gift&#10;Priority customer service&#10;Exclusive access"
         />
-        <p className="text-xs text-gray-500 mt-1">Enter one benefit per line</p>
+        <p className="text-xs text-gray-500 mt-1">
+          Enter one benefit per line. These notes are for admins only and are not shown to customers.
+        </p>
       </div>
 
       {/* Priority & Active */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
-            Priority
-          </label>
-          <input
-            type="number"
-            min="1"
-            value={formData.priority}
-            onChange={(e) => setFormData({ ...formData, priority: parseInt(e.target.value) || 1 })}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
-          />
-          <p className="text-xs text-gray-500 mt-1">Higher priority benefits are applied first</p>
-        </div>
-
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">
             Status
@@ -1013,6 +1035,7 @@ function VIPGradeBenefitForm({
             />
             <span className="text-sm text-gray-700">Active</span>
           </label>
+          <p className="text-xs text-gray-500 mt-1">Each grade can have one active benefit.</p>
         </div>
 
         <div>
@@ -1045,7 +1068,10 @@ function VIPGradeBenefitForm({
           <p className="text-xs text-gray-500 mt-1">
             Format: Category:DiscountPercentage (comma-separated). Example: Market S:10 means 10% discount for Market S category.
             <br />
-            <strong>Important:</strong> Stickers and Stamps use base discount percentage. Market S uses the discount specified here (0% if not specified).
+            <strong>Important:</strong> Stickers and Stamps use base discount percentage. Market S uses the discount specified here.
+            {defaultVipMarketSDiscount(formData.gradeCode) > 0
+              ? ` If left empty, this grade keeps its default ${defaultVipMarketSDiscount(formData.gradeCode)}%. Enter Market S:0 for no discount.`
+              : ' If left empty, Market S gets 0%.'}
           </p>
         </div>
       </div>

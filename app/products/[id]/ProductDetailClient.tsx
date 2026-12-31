@@ -11,6 +11,7 @@ import { useTranslation } from '@/lib/useTranslation'
 import { useUserAuth } from '@/lib/userAuth'
 import Image from 'next/image'
 import ProductGallery from '@/components/ProductGallery'
+import LimitedEditionNote from '@/components/LimitedEditionNote'
 import {
   hydrateMediaStoreFromLocalStorage,
   resolveStorefrontFallbackImage,
@@ -389,6 +390,7 @@ export default function ProductDetailClient({
             <h1 className="text-3xl lg:text-4xl font-bold text-gray-900 mb-4">
               {product.name}
             </h1>
+            <LimitedEditionNote product={product} />
 
             {productId ? <ProductReviewSummary productId={productId} /> : null}
 

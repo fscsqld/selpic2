@@ -8,6 +8,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Type, Image as ImageIcon, Ruler, Send, ChevronDown, ChevronUp, Loader2, CheckCircle2, AlertCircle } from 'lucide-react'
 import { getStickerFonts, type FontConfig } from '@/lib/fontList'
 import { sortProductsByCatalogPrice } from '@/lib/storefrontProductSort'
+import { findStickersSubcategoryTitle, productMatchesStickersSubcategorySlug } from '@/lib/stickersSubcategoryHref'
 import { isAllowedBespokeLogoFile } from '@/lib/bespokeLogoFile'
 import {
   BESPOKE_ROLL_TYPES,
@@ -402,15 +403,18 @@ export default function CustomStickersPage() {
   useEffect(() => {
     setIsMounted(true)
   }, [])  
+  const cmsSubcategoryTitle = (isMounted && contentHydrated ? findStickersSubcategoryTitle(subcategoryItems, 'custom') : '')
   const customStickers = useMemo(
     () =>
       sortProductsByCatalogPrice(
         products.filter(
-          (product) => product.category === 'Stickers' && product.subcategory === 'Custom'
+          (product) =>
+            product.category === 'Stickers' &&
+            productMatchesStickersSubcategorySlug(product.subcategory, 'custom', cmsSubcategoryTitle)
         ),
         'price-low'
       ),
-    [products]
+    [products, cmsSubcategoryTitle]
   )
 
   // Subcategory copy from content store (if configured)

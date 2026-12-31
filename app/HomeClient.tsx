@@ -8,6 +8,7 @@ import {
   resolveStorefrontImageSrc,
 } from '@/lib/optimizeStorefrontImageUrl'
 import {
+  countProductsForCategoryCard,
   homepageCategoryCardEmoji,
   homepageCategoryCardTags,
   shouldShowHomepageCategoryProductCount,
@@ -1005,45 +1006,7 @@ export default function HomeClient({
   }, [products, isClientMounted])
 
   const getProductCountForCategory = useCallback((category: CategoryItemWithType) => {
-    const normalize = (value: string | undefined) => (value || '').toLowerCase().replace(/[\s-]/g, '')
-    const normalizedType = normalize(category.categoryType)
-    const normalizedTitle = normalize(category.title)
-    const normalizedLinkUrl = normalize((category as any).linkUrl || '')
-
-    if (
-      normalizedType === 'stickers' ||
-      normalizedTitle.includes('sticker') ||
-      normalizedTitle.includes('namesticker') ||
-      normalizedLinkUrl.includes('stickers')
-    ) {
-      return productCounts.stickers
-    }
-
-    if (normalizedType === 'stamps' || normalizedTitle.includes('stamp')) {
-      return productCounts.stamps
-    }
-
-    if (normalizedType === 'phonecases' || normalizedTitle.includes('phone')) {
-      return productCounts.phoneCases
-    }
-
-    if (
-      normalizedType === 'hotgoods' ||
-      normalizedTitle.includes('markets') ||
-      normalizedTitle.includes('hotgoods')
-    ) {
-      return productCounts.marketS
-    }
-
-    if (normalizedType === 'bundle' || normalizedTitle.includes('bundle')) {
-      return productCounts.bundles
-    }
-
-    if (normalizedType && productCounts.byCategory[normalizedType] !== undefined) {
-      return productCounts.byCategory[normalizedType]
-    }
-
-    return productCounts.byCategory[normalizedTitle] || 0
+    return countProductsForCategoryCard(category, productCounts)
   }, [productCounts])
 
   const getCategoryTargetUrl = useCallback((category: CategoryItemWithType) => {
@@ -2020,7 +1983,7 @@ export default function HomeClient({
               const productCount = getProductCountForCategory(category)
               const cardEmoji = homepageCategoryCardEmoji(category.emoji)
               const cardTags = homepageCategoryCardTags(category.tags)
-              const showProductCount = shouldShowHomepageCategoryProductCount(category.title, productCount)
+              const showProductCount = shouldShowHomepageCategoryProductCount(category.title, productCount, category.linkUrl)
               const rawBg = (resolvedCategoryBackgrounds[category.id] || category.backgroundImage || '').trim()
               const safeCategoryBg =
                 rawBg && !rawBg.startsWith('indexeddb://') ? withAssetVersion(rawBg) : ''

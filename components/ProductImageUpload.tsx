@@ -3,6 +3,8 @@
 import { useState, useRef } from 'react'
 import { Upload, X, Image as ImageIcon, FolderOpen } from 'lucide-react'
 import MediaLibraryModal from './MediaLibraryModal'
+import { buildSelpicStoragePath, uploadToSelpicContents } from '@/lib/selpicStorageUpload'
+import { catalogImagePersistError } from '@/lib/catalogRecordSanitize'
 
 interface ProductImageUploadProps {
   currentImage: string
@@ -15,6 +17,10 @@ export default function ProductImageUpload({ currentImage, onImageChange, classN
   const [uploading, setUploading] = useState(false)
   const [isMediaLibraryOpen, setIsMediaLibraryOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [uploadError, setUploadError] = useState('')
+  // Upload is async; always call the latest handler so form edits made meanwhile survive.
+  const onImageChangeRef = useRef(onImageChange)
+  onImageChangeRef.current = onImageChange
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault()
@@ -41,6 +47,7 @@ export default function ProductImageUpload({ currentImage, onImageChange, classN
     if (files && files.length > 0) {
       handleFileUpload(files[0])
     }
+    e.target.value = ''
   }
 
   const handleFileUpload = async (file: File) => {
@@ -54,21 +61,21 @@ export default function ProductImageUpload({ currentImage, onImageChange, classN
       return
     }
 
+    if (uploading) return
     setUploading(true)
+    setUploadError('')
 
     try {
-      // 실제 프로덕션에서는 이미지 업로드 서비스(예: Cloudinary, AWS S3)를 사용해야 합니다
-      // 여기서는 간단한 예시로 FileReader를 사용합니다
-      const reader = new FileReader()
-      reader.onload = (e) => {
-        const result = e.target?.result as string
-        onImageChange(result)
-        setUploading(false)
-      }
-      reader.readAsDataURL(file)
+      // Same cloud path as MediaUpload usage="product-media"; catalog sync drops data: URLs.
+      const fileId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
+      const path = buildSelpicStoragePath('cms/product-media', fileId, file.name)
+      const publicUrl = await uploadToSelpicContents(path, file, file.type || undefined)
+      onImageChangeRef.current(publicUrl)
     } catch (error) {
       console.error('Image upload failed:', error)
-      alert('Failed to upload image.')
+      const msg = error instanceof Error ? error.message : String(error)
+      setUploadError(`Product image upload failed: ${msg}`)
+    } finally {
       setUploading(false)
     }
   }
@@ -151,6 +158,13 @@ export default function ProductImageUpload({ currentImage, onImageChange, classN
           </div>
         )}
       </div>
+
+      {uploading && currentImage && <p className="text-sm text-gray-600">Uploading...</p>}
+      {(uploadError || catalogImagePersistError(currentImage)) && (
+        <p role="alert" className="text-sm text-red-600">
+          {uploadError || catalogImagePersistError(currentImage)}
+        </p>
+      )}
 
       {/* URL 입력 필드 */}
       <div className="space-y-2">

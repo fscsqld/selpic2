@@ -70,6 +70,8 @@ interface MarketSProduct {
   isNew?: boolean
   isBestSeller?: boolean
   isPopular?: boolean
+  isLimitedEdition?: boolean
+  hasDetailPage?: boolean
   isHotGoods: boolean
   features: string[]
   trending?: boolean // 트렌딩 아이템
@@ -114,6 +116,8 @@ function mapMarketSProducts(products: Product[]): MarketSProduct[] {
       isNew: (product as any).isNew || false,
       isBestSeller: (product as any).isBestSeller || false,
       isPopular: (product as any).isPopular || false,
+      isLimitedEdition: !!product.isLimitedEdition,
+      hasDetailPage: product.hasDetailPage !== false,
       isHotGoods: product.isHotGoods || true,
       features: (product as any).features || ['Hot Item'],
       trending: (product as any).trending || false,
@@ -765,6 +769,9 @@ export default function HotGoodsClient({
                   )}
                   {product.isPopular && (
                     <span className="bg-blue-500 text-white text-xs px-2 py-1 rounded-full">POPULAR</span>
+                  )}
+                  {product.isLimitedEdition && (
+                    <span className="bg-amber-500 text-white text-xs px-2 py-1 rounded-full">LIMITED EDITION</span>
                   )}
                   {isLowStock && typeof stockQty === 'number' && (
                     <span className="bg-white/90 text-red-600 text-xs px-2 py-1 rounded-full border border-red-100">

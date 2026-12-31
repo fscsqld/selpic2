@@ -39,8 +39,14 @@ import {
 } from 'lucide-react'
 import AdminPageHeader from '@/components/AdminPageHeader'
 import { useContentStore, ContentItem, partializedSiteConfigForPersist } from '@/lib/contentStore'
-import { persistSiteConfigPayloadNow, persistSiteConfigStateNow } from '@/lib/siteConfigClient'
+import { getLastSiteConfigWriteStatus, persistSiteConfigPayloadNow, persistSiteConfigStateNow } from '@/lib/siteConfigClient'
 import { pickLogoImageItem } from '@/lib/pickLogoImageItem'
+import {
+  canonicalPolicyTitle,
+  findPolicyContent,
+  findPolicyContentForEdit,
+  isPolicySection,
+} from '@/lib/policyPageContent'
 import { useStore, NewsletterSubscriber } from '@/lib/store'
 import { useAdminAuth } from '@/lib/adminAuth'
 import AdminRoute from '@/components/AdminRoute'
@@ -53,6 +59,13 @@ import {
   resolveFooterQuickEditUrl,
 } from '@/lib/storefrontFooterLinks'
 import ContentModal from './components/ContentModal'
+import {
+  cmsContentFieldShape,
+  cmsContentRemovalEffect,
+  cmsContentUsage,
+  isManagedCmsContentSection,
+  missingCmsContentTitles,
+} from '@/lib/cmsContentFields'
 import MediaUpload from '@/components/MediaUpload'
 import { HeaderLogoImage } from '@/components/Header'
 import HeroSlideManager from './components/HeroSlideManager'
@@ -564,9 +577,12 @@ export default function ContentManagementPage() {
   const notifyCloudSync = async () => {
     const synced = await syncSiteConfigNow()
     if (!synced) {
+      const status = getLastSiteConfigWriteStatus()
       showNotificationToast(
         'error',
-        'Changes saved locally, but cloud sync failed. Sign in with a Supabase admin email.'
+        status.kind === 'error'
+          ? `Cloud save failed: ${status.message}`
+          : 'Changes saved locally, but cloud sync failed. Sign in with a Supabase admin email.'
       )
     }
     return synced
@@ -576,10 +592,18 @@ export default function ContentManagementPage() {
   const handleQuickEditSave = async (data: any) => {
     console.log('Quick edit save started:', data)
     
+    // Policy pages read fixed field names, so resolve them the same way those pages do.
+    const policySection = isPolicySection(data.section) ? data.section : null
+    if (policySection) {
+      data = { ...data, title: canonicalPolicyTitle(policySection, data.title) }
+    }
+
     // Find existing content by section and title
-    const existingContent = contentItems.find(item => 
-      item.section === data.section && item.title === data.title
-    )
+    const existingContent = policySection
+      ? findPolicyContentForEdit(useContentStore.getState().contentItems, policySection, data.title)
+      : contentItems.find(item => 
+          item.section === data.section && item.title === data.title
+        )
 
     console.log('Existing content found:', existingContent)
 
@@ -587,6 +611,8 @@ export default function ContentManagementPage() {
       // Update existing content
       const updatedContent = {
         ...existingContent,
+        ...(policySection ? { title: data.title } : {}),
+        isActive: true,
         content: data.content,
         linkUrl: data.linkUrl,
         updatedAt: new Date()
@@ -656,7 +682,9 @@ export default function ContentManagementPage() {
 
   // Content deletion
   const handleDelete = (id: string) => {
-    if (confirm('Are you sure you want to delete this content?')) {
+    const row = contentItems.find(item => item.id === id)
+    const effect = row ? cmsContentRemovalEffect(row.section, row.title, 'delete') : ''
+    if (confirm(`Are you sure you want to delete this content?${effect ? `\n\n${effect}` : ''}`)) {
       deleteContent(id)
       showNotificationToast('success', 'Content has been deleted.')
     }
@@ -664,8 +692,13 @@ export default function ContentManagementPage() {
 
   // Status toggle
   const handleToggleStatus = (id: string) => {
+    const row = contentItems.find(item => item.id === id)
+    const effect = row?.isActive ? cmsContentRemovalEffect(row.section, row.title, 'deactivate') : ''
+    if (effect && !confirm(`Deactivate "${row?.title}"?\n\n${effect}`)) return
     toggleContentActive(id)
   }
+
+  const addableContentTitles = missingCmsContentTitles(contentItems, selectedSection)
 
   // Newsletter subscriber actions
   const handleNewsletterToggle = (email: string, isActive: boolean) => {
@@ -1348,7 +1381,7 @@ export default function ContentManagementPage() {
             <div className="bg-white rounded-xl border shadow-sm p-6">
               <h2 className="text-2xl font-bold text-gray-900 mb-6">Subcategories Management</h2>
               <p className="text-gray-600 mb-6">
-                Manage subcategory cards on category pages (e.g. Basic, Premium, Custom on Stickers). Market S product shipping class is Single Item / Family Bundle in Add Product — these CMS cards still only link to the /hot-goods hub.
+                Manage subcategory cards on the Stickers page (e.g. Basic, Premium, Bespoke Labels). Market S entries below are search keywords only and do not appear on the Market S page. The Market S shipping class (Single Item / Family Bundle) is set in Add Product.
               </p>
               
               <div className="space-y-8">
@@ -1519,9 +1552,9 @@ export default function ContentManagementPage() {
                 <QuickEditCard
                   title="How It Works Subtitle"
                   value={contentItems.find(item => item.section === 'how-it-works' && item.title === 'How It Works Subtitle')?.content || contentItems.find(item => item.section === 'how-it-works' && item.title === 'How It Works 부제목')?.content || ''}
-                  placeholder="Enter section subtitle (optional)"
+                  placeholder="Enter section subtitle"
                   type="text"
-                  description="Subtitle of How It Works section (leave blank to hide)"
+                  description="Subtitle of How It Works section. It cannot be hidden; the default subtitle shows if none is set."
                   section="how-it-works"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'how-it-works' && item.title === 'How It Works Subtitle') || contentItems.find(item => item.section === 'how-it-works' && item.title === 'How It Works 부제목')}
@@ -1646,7 +1679,7 @@ export default function ContentManagementPage() {
                   value={contentItems.find(item => item.section === 'footer' && item.title === 'Company Name')?.content || 'Selpic'}
                   placeholder="Enter company name"
                   type="text"
-                  description="Company name displayed in footer"
+                  description="Company name shown in footer when the logo image is off"
                   section="footer"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Company Name')}
@@ -1695,6 +1728,7 @@ export default function ContentManagementPage() {
                             ? `Quick Links item ${slot.index} label (leave empty to hide)`
                             : `Quick Links item ${slot.index} label`
                         }
+                        allowEmpty={optional}
                         section="footer"
                         onSave={handleQuickEditSave}
                         existingContent={contentItems.find(item => item.section === 'footer' && item.title === `${baseTitle} Label`)}
@@ -1710,6 +1744,7 @@ export default function ContentManagementPage() {
                             ? `Quick Links item ${slot.index} URL (leave empty to hide)`
                             : `Quick Links item ${slot.index} URL`
                         }
+                        allowEmpty={optional}
                         section="footer"
                         onSave={handleQuickEditSave}
                         existingContent={contentItems.find(item => item.section === 'footer' && item.title === `${baseTitle} URL`)}
@@ -1731,6 +1766,10 @@ export default function ContentManagementPage() {
                   existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Help/Useful Links Title')}
                   showNotification={showNotificationToast}
                 />
+
+                <p className="col-span-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  Help/Useful Links: a link to /benefits is always labelled &quot;Benefits&quot;. Fundraising and Promo Codes links are hidden in this column.
+                </p>
 
                 {/* Resources / Help Links Items (defaults match the homepage footer) */}
                 {FOOTER_HELP_LINK_SLOTS.map((slot) => {
@@ -1792,10 +1831,11 @@ export default function ContentManagementPage() {
                 {/* Copyright Information */}
                 <QuickEditCard
                   title="Copyright Information"
+                  label="Copyright Company Name"
                   value={contentItems.find(item => item.section === 'footer' && item.title === 'Copyright Information')?.content || 'Selpic'}
-                  placeholder="Enter copyright information"
+                  placeholder="Enter company name"
                   type="text"
-                  description="Copyright text displayed at bottom of footer"
+                  description="Company name only. Shown as © [year] [company name]. All rights reserved."
                   section="footer"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'footer' && item.title === 'Copyright Information')}
@@ -1876,42 +1916,10 @@ export default function ContentManagementPage() {
                     value={contentItems.find(item => item.section === 'header' && item.title === 'Company Name')?.content || 'Selpic'}
                     placeholder="Enter company name"
                     type="text"
-                    description="Company name displayed in header"
+                    description="Company name shown in header when the logo image is off"
                     section="header"
                     onSave={handleQuickEditSave}
                     existingContent={contentItems.find(item => item.section === 'header' && item.title === 'Company Name')}
-                    showNotification={showNotificationToast}
-                  />
-                  
-                  {/* Home Link URL */}
-                  <QuickEditCard
-                    title="Home Link URL"
-                    value={contentItems.find(item => item.section === 'header' && item.title === 'Home Link')?.linkUrl || '/'}
-                    placeholder="Enter home link URL (e.g., /)"
-                    type="url"
-                    description="URL when company name/logo is clicked"
-                    section="header"
-                    onSave={(data) => {
-                      const homeLinkItem = contentItems.find(item => item.section === 'header' && item.title === 'Home Link')
-                      if (homeLinkItem) {
-                        updateContent(homeLinkItem.id, {
-                          linkUrl: data.linkUrl || '/'
-                        })
-                        showNotificationToast('success', 'Home Link URL updated successfully')
-                      } else {
-                        addContent({
-                          type: 'link',
-                          section: 'header',
-                          title: 'Home Link',
-                          content: 'Home',
-                          linkUrl: data.linkUrl || '/',
-                          order: 2,
-                          isActive: true
-                        })
-                        showNotificationToast('success', 'Home Link URL created successfully')
-                      }
-                    }}
-                    existingContent={contentItems.find(item => item.section === 'header' && item.title === 'Home Link')}
                     showNotification={showNotificationToast}
                   />
                   
@@ -1921,13 +1929,14 @@ export default function ContentManagementPage() {
                     value={contentItems.find(item => item.section === 'header' && item.title === 'Login Button')?.linkUrl || '/login'}
                     placeholder="Enter login link URL (e.g., /login)"
                     type="url"
-                    description="URL when login icon is clicked"
+                    description="URL when login icon is clicked (the icon is always shown)"
                     section="header"
                     onSave={(data) => {
                       const loginButtonItem = contentItems.find(item => item.section === 'header' && item.title === 'Login Button')
                       if (loginButtonItem) {
                         updateContent(loginButtonItem.id, {
-                          linkUrl: data.linkUrl || '/login'
+                          linkUrl: data.linkUrl || '/login',
+                          isActive: true
                         })
                         showNotificationToast('success', 'Login Link URL updated successfully')
                       } else {
@@ -1954,13 +1963,14 @@ export default function ContentManagementPage() {
                     value={contentItems.find(item => item.section === 'header' && item.title === 'Cart Button')?.linkUrl || '/cart'}
                     placeholder="Enter cart link URL (e.g., /cart)"
                     type="url"
-                    description="URL when cart icon is clicked"
+                    description="URL when cart icon is clicked (the icon is always shown)"
                     section="header"
                     onSave={(data) => {
                       const cartButtonItem = contentItems.find(item => item.section === 'header' && item.title === 'Cart Button')
                       if (cartButtonItem) {
                         updateContent(cartButtonItem.id, {
-                          linkUrl: data.linkUrl || '/cart'
+                          linkUrl: data.linkUrl || '/cart',
+                          isActive: true
                         })
                         showNotificationToast('success', 'Cart Link URL updated successfully')
                       } else {
@@ -2083,7 +2093,7 @@ export default function ContentManagementPage() {
                         {/* Logo Click URL */}
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-2">
-                            Logo Click URL (Optional)
+                            Footer Logo Link URL (Optional)
                           </label>
                           <input
                             type="url"
@@ -2097,10 +2107,10 @@ export default function ContentManagementPage() {
                               }
                             }}
                             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            placeholder="Leave empty to use Home Link URL"
+                            placeholder="Leave empty to link to the homepage (/)"
                           />
                           <p className="text-xs text-gray-500 mt-1">
-                            If empty, uses "Home Link URL" above. If set, this URL takes priority when logo is clicked.
+                            Applies only to the footer logo. The header logo always links to the homepage (/).
                           </p>
                         </div>
 
@@ -2139,10 +2149,11 @@ export default function ContentManagementPage() {
                       <button
                         onClick={() => {
                           const searchButtonItem = contentItems.find(item => item.section === 'header' && item.title === 'Search Button Enabled')
-                          const isEnabled = searchButtonItem?.content === 'true'
+                          const isEnabled = searchButtonItem?.content === 'true' && searchButtonItem.isActive !== false
                           if (searchButtonItem) {
                             updateContent(searchButtonItem.id, {
-                              content: isEnabled ? 'false' : 'true'
+                              content: isEnabled ? 'false' : 'true',
+                              isActive: true
                             })
                             showNotificationToast(
                               'success',
@@ -2161,14 +2172,14 @@ export default function ContentManagementPage() {
                           }
                         }}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                          contentItems.find(item => item.section === 'header' && item.title === 'Search Button Enabled')?.content === 'true' 
+                          contentItems.find(item => item.section === 'header' && item.title === 'Search Button Enabled' && item.isActive !== false)?.content === 'true' 
                             ? 'bg-indigo-600' 
                             : 'bg-gray-300'
                         }`}
                       >
                         <span
                           className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                            contentItems.find(item => item.section === 'header' && item.title === 'Search Button Enabled')?.content === 'true' 
+                            contentItems.find(item => item.section === 'header' && item.title === 'Search Button Enabled' && item.isActive !== false)?.content === 'true' 
                               ? 'translate-x-6' 
                               : 'translate-x-1'
                           }`}
@@ -2185,10 +2196,11 @@ export default function ContentManagementPage() {
                       <button
                         onClick={() => {
                           const languageSelectorItem = contentItems.find(item => item.section === 'header' && item.title === 'Language Selector Enabled')
-                          const isEnabled = languageSelectorItem?.content === 'true'
+                          const isEnabled = languageSelectorItem?.content === 'true' && languageSelectorItem.isActive !== false
                           if (languageSelectorItem) {
                             updateContent(languageSelectorItem.id, {
-                              content: isEnabled ? 'false' : 'true'
+                              content: isEnabled ? 'false' : 'true',
+                              isActive: true
                             })
                             showNotificationToast(
                               'success',
@@ -2207,14 +2219,14 @@ export default function ContentManagementPage() {
                           }
                         }}
                         className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                          contentItems.find(item => item.section === 'header' && item.title === 'Language Selector Enabled')?.content === 'true' 
+                          contentItems.find(item => item.section === 'header' && item.title === 'Language Selector Enabled' && item.isActive !== false)?.content === 'true' 
                             ? 'bg-indigo-600' 
                             : 'bg-gray-300'
                         }`}
                       >
                         <span
                           className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                            contentItems.find(item => item.section === 'header' && item.title === 'Language Selector Enabled')?.content === 'true' 
+                            contentItems.find(item => item.section === 'header' && item.title === 'Language Selector Enabled' && item.isActive !== false)?.content === 'true' 
                               ? 'translate-x-6' 
                               : 'translate-x-1'
                           }`}
@@ -2285,13 +2297,13 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <QuickEditCard
                       title="Refund Policy Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Refund Policy Title')?.content || 'Refund Policy'}
+                      value={findPolicyContent(contentItems, 'refund', 'Refund Policy Title')?.content || 'Refund Policy'}
                       placeholder="Enter refund policy title"
                       type="text"
                       description="Main title of Refund Policy page"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Refund Policy Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Refund Policy Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2299,13 +2311,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Refund Policy Intro"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Refund Policy Intro')?.content || ''}
+                      value={findPolicyContent(contentItems, 'refund', 'Refund Policy Intro')?.content || ''}
                       placeholder="Enter introduction text"
                       type="text"
                       description="Introduction paragraph for Refund Policy page"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Refund Policy Intro')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Refund Policy Intro')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2320,41 +2332,43 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
                       title="Section 1 Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 1 Title')?.content || '1. Change of Mind Returns (Non-Faulty Items)'}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 1 Title')?.content || '1. Change of Mind Returns (Non-Faulty Items)'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 1 title"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 1 Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 1 Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Section 1 content"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 1 내용')?.content || ''}
+                      title="Section 1 Content"
+                      label="Section 1 content"
+                      value={findPolicyContent(contentItems, 'refund', 'Section 1 Content')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 1 description/content"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 1 내용')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 1 Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Section 1 list"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 1 목록')?.content || ''}
+                      title="Section 1 List"
+                      label="Section 1 list"
+                      value={findPolicyContent(contentItems, 'refund', 'Section 1 List')?.content || ''}
                       placeholder="Enter list items (one per line, or separated by commas)"
                       type="textarea"
                       description="List of items for Section 1. Press Enter to create a new line for each item. You can also use commas to separate items. Items with commas or periods inside will be handled correctly."
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 1 목록')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 1 List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2369,41 +2383,43 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
                       title="Section 2 Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 2 Title')?.content || '2. Faulty, Damaged, or Incorrect Items (ACL Consumer Guarantee)'}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 2 Title')?.content || '2. Faulty, Damaged, or Incorrect Items (ACL Consumer Guarantee)'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 2 title"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 2 Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 2 Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Section 2 content"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 2 내용')?.content || ''}
+                      title="Section 2 Content"
+                      label="Section 2 content"
+                      value={findPolicyContent(contentItems, 'refund', 'Section 2 Content')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 2 description/content"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 2 내용')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 2 Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Section 2 list"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 2 목록')?.content || ''}
+                      title="Section 2 List"
+                      label="Section 2 list"
+                      value={findPolicyContent(contentItems, 'refund', 'Section 2 List')?.content || ''}
                       placeholder="Enter list items (one per line, or separated by commas)"
                       type="textarea"
                       description="List of items for Section 2. Press Enter to create a new line for each item. You can also use commas to separate items. Items with commas or periods inside will be handled correctly."
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 2 목록')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 2 List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2418,41 +2434,43 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
                       title="Section 3 Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 3 Title')?.content || '3. General Return Conditions & Process'}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 3 Title')?.content || '3. General Return Conditions & Process'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 3 title"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 3 Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 3 Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Section 3 content"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 3 내용')?.content || ''}
+                      title="Section 3 Content"
+                      label="Section 3 content"
+                      value={findPolicyContent(contentItems, 'refund', 'Section 3 Content')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 3 description/content"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 3 내용')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 3 Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Section 3 list"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 3 목록')?.content || ''}
+                      title="Section 3 List"
+                      label="Section 3 list"
+                      value={findPolicyContent(contentItems, 'refund', 'Section 3 List')?.content || ''}
                       placeholder="Enter list items (one per line, or separated by commas)"
                       type="textarea"
                       description="List of items for Section 3. Press Enter to create a new line for each item. You can also use commas to separate items. Items with commas or periods inside will be handled correctly."
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 3 목록')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 3 List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2467,13 +2485,13 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
                       title="Section 4 Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 4 Title')?.content || '4. Market S personal-care products (hygiene)'}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 4 Title')?.content || '4. Market S personal-care products (hygiene)'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 4 title"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 4 Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 4 Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2482,13 +2500,13 @@ export default function ContentManagementPage() {
                     <QuickEditCard
                       title="Section 4 Content"
                       label="Section 4 content"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 4 Content')?.content || ''}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 4 Content')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 4 description/content"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 4 Content')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 4 Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2497,13 +2515,13 @@ export default function ContentManagementPage() {
                     <QuickEditCard
                       title="Section 4 List"
                       label="Section 4 list"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 4 List')?.content || ''}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 4 List')?.content || ''}
                       placeholder="Enter list items (one per line, or separated by commas)"
                       type="textarea"
                       description="List of items for Section 4. Press Enter to create a new line for each item. You can also use commas to separate items. Items with commas or periods inside will be handled correctly."
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 4 List')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 4 List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2518,13 +2536,13 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
                       title="Section 5 Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 5 Title')?.content || '5. Market S pre-orders'}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 5 Title')?.content || '5. Market S pre-orders'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 5 title"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 5 Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 5 Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2533,13 +2551,13 @@ export default function ContentManagementPage() {
                     <QuickEditCard
                       title="Section 5 Content"
                       label="Section 5 content"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 5 Content')?.content || ''}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 5 Content')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 5 description/content"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 5 Content')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 5 Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2548,13 +2566,13 @@ export default function ContentManagementPage() {
                     <QuickEditCard
                       title="Section 5 List"
                       label="Section 5 list"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Section 5 List')?.content || ''}
+                      value={findPolicyContent(contentItems, 'refund', 'Section 5 List')?.content || ''}
                       placeholder="Enter list items (one per line, or separated by | )"
                       type="textarea"
                       description="List of items for Section 5. Prefer | between bullets so commas inside sentences stay intact."
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Section 5 List')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Section 5 List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2569,13 +2587,13 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
                       title="Contact Title"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Title')?.content || 'Contact'}
+                      value={findPolicyContent(contentItems, 'refund', 'Contact Title')?.content || 'Contact'}
                       placeholder="Enter contact section title"
                       type="text"
                       description="Contact section title"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Title')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Contact Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2583,13 +2601,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Email"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Email')?.content || 'info@selpic.com.au'}
+                      value={findPolicyContent(contentItems, 'refund', 'Contact Email')?.content || 'info@selpic.com.au'}
                       placeholder="Enter contact email"
                       type="text"
                       description="Contact email for refund inquiries"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Email')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Contact Email')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2597,13 +2615,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Hours"
-                      value={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Hours')?.content || 'Customer Service Hours: Mon–Fri 9am–3pm (Sat–Sun closed)'}
+                      value={findPolicyContent(contentItems, 'refund', 'Contact Hours')?.content || 'Customer Service Hours: Mon–Fri 9am–3pm (Sat–Sun closed)'}
                       placeholder="Enter contact hours"
                       type="text"
                       description="Customer service hours information"
                       section="refund"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'refund' && item.title === 'Contact Hours')}
+                      existingContent={findPolicyContent(contentItems, 'refund', 'Contact Hours')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2633,28 +2651,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">Header</h4>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <QuickEditCard
-                      title="Privacy Policy title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Privacy Policy 제목')?.content || 'Selpic Privacy Policy'}
+                      title="Privacy Policy Title"
+                      label="Privacy Policy title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Privacy Policy Title')?.content || 'Selpic Privacy Policy'}
                       placeholder="Enter Privacy Policy title"
                       type="text"
                       description="Main title of Privacy Policy page"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Privacy Policy 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Privacy Policy Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Privacy Policy subtitle"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Privacy Policy 부제목')?.content || 'Effective Date: December 2025 (Last Updated: December 2025)'}
+                      title="Privacy Policy Subtitle"
+                      label="Privacy Policy subtitle"
+                      value={findPolicyContent(contentItems, 'privacy', 'Privacy Policy Subtitle')?.content || 'Effective Date: December 2025 (Last Updated: December 2025)'}
                       placeholder="Enter subtitle"
                       type="text"
                       description="Subtitle with effective date"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Privacy Policy 부제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Privacy Policy Subtitle')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2668,28 +2688,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">1. Introduction and Commitment</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Introduction title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Introduction 제목')?.content || '1. Introduction and Commitment'}
+                      title="Introduction Title"
+                      label="Introduction title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Introduction Title')?.content || '1. Introduction and Commitment'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 1 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Introduction 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Introduction Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Introduction content"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Introduction 내용')?.content || ''}
+                      title="Introduction Content"
+                      label="Introduction content"
+                      value={findPolicyContent(contentItems, 'privacy', 'Introduction Content')?.content || ''}
                       placeholder="Enter section content"
                       type="text"
                       description="Section 1 content"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Introduction 내용')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Introduction Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2703,28 +2725,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">2. Personal Information We Collect</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Information We Collect title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Information We Collect 제목')?.content || '2. Personal Information We Collect'}
+                      title="Information We Collect Title"
+                      label="Information We Collect title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Information We Collect Title')?.content || '2. Personal Information We Collect'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 2 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Information We Collect 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Information We Collect Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Information We Collect description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Information We Collect 설명')?.content || ''}
+                      title="Information We Collect Description"
+                      label="Information We Collect description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Information We Collect Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 2 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Information We Collect 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Information We Collect Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2732,13 +2756,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="FIRST LIST"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'FIRST LIST')?.content || ''}
+                      value={findPolicyContent(contentItems, 'privacy', 'FIRST LIST')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="First list of information items (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'FIRST LIST')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'FIRST LIST')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2746,13 +2770,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="SECOND LIST"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'SECOND LIST')?.content || ''}
+                      value={findPolicyContent(contentItems, 'privacy', 'SECOND LIST')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="Second list of information items (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'SECOND LIST')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'SECOND LIST')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2760,13 +2784,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="THIRD LIST"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'THIRD LIST')?.content || ''}
+                      value={findPolicyContent(contentItems, 'privacy', 'THIRD LIST')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="Third list of information items (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'THIRD LIST')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'THIRD LIST')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2774,13 +2798,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="FOURTH LIST"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'FOURTH LIST')?.content || ''}
+                      value={findPolicyContent(contentItems, 'privacy', 'FOURTH LIST')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="Fourth list of information items (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'FOURTH LIST')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'FOURTH LIST')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2794,56 +2818,60 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">3. How We Collect Information</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="How We Collect Information title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 제목')?.content || '3. How We Collect Information'}
+                      title="How We Collect Information Title"
+                      label="How We Collect Information title"
+                      value={findPolicyContent(contentItems, 'privacy', 'How We Collect Information Title')?.content || '3. How We Collect Information'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 3 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'How We Collect Information Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="How We Collect Information description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 설명')?.content || ''}
+                      title="How We Collect Information Description"
+                      label="How We Collect Information description"
+                      value={findPolicyContent(contentItems, 'privacy', 'How We Collect Information Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 3 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'How We Collect Information Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="How We Collect Information description 2"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 설명2')?.content || ''}
+                      title="How We Collect Information Description 2"
+                      label="How We Collect Information description 2"
+                      value={findPolicyContent(contentItems, 'privacy', 'How We Collect Information Description 2')?.content || ''}
                       placeholder="Enter section description 2"
                       type="text"
                       description="Section 3 description 2"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 설명2')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'How We Collect Information Description 2')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="How We Collect Information list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 목록')?.content || ''}
+                      title="How We Collect Information List"
+                      label="How We Collect Information list"
+                      value={findPolicyContent(contentItems, 'privacy', 'How We Collect Information List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of how we collect information (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Collect Information 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'How We Collect Information List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2857,42 +2885,45 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">4. Purpose of Collection and Use</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Purpose of Collection and Use title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Purpose of Collection and Use 제목')?.content || '4. Purpose of Collection and Use (Why We Need Your Data)'}
+                      title="Purpose of Collection and Use Title"
+                      label="Purpose of Collection and Use title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Purpose of Collection and Use Title')?.content || '4. Purpose of Collection and Use (Why We Need Your Data)'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 4 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Purpose of Collection and Use 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Purpose of Collection and Use Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Purpose of Collection and Use description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Purpose of Collection and Use 설명')?.content || ''}
+                      title="Purpose of Collection and Use Description"
+                      label="Purpose of Collection and Use description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Purpose of Collection and Use Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 4 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Purpose of Collection and Use 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Purpose of Collection and Use Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="How We Use Information list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Use Information 목록')?.content || ''}
+                      title="How We Use Information List"
+                      label="How We Use Information list"
+                      value={findPolicyContent(contentItems, 'privacy', 'How We Use Information List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of how we use information (comma-separated) - Used in Section 4"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'How We Use Information 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'How We Use Information List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2906,42 +2937,45 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">5. Direct Marketing (APP 7)</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Direct Marketing title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Direct Marketing 제목')?.content || '5. Direct Marketing (APP 7)'}
+                      title="Direct Marketing Title"
+                      label="Direct Marketing title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Direct Marketing Title')?.content || '5. Direct Marketing (APP 7)'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 5 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Direct Marketing 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Direct Marketing Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Direct Marketing description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Direct Marketing 설명')?.content || ''}
+                      title="Direct Marketing Description"
+                      label="Direct Marketing description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Direct Marketing Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 5 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Direct Marketing 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Direct Marketing Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Direct Marketing list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Direct Marketing 목록')?.content || ''}
+                      title="Direct Marketing List"
+                      label="Direct Marketing list"
+                      value={findPolicyContent(contentItems, 'privacy', 'Direct Marketing List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of direct marketing information (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Direct Marketing 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Direct Marketing List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -2955,56 +2989,60 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">6. Disclosure to Third Parties</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Disclosure to Third Parties title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 제목')?.content || '6. Disclosure to Third Parties'}
+                      title="Disclosure to Third Parties Title"
+                      label="Disclosure to Third Parties title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties Title')?.content || '6. Disclosure to Third Parties'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 6 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Disclosure to Third Parties description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 설명')?.content || ''}
+                      title="Disclosure to Third Parties Description"
+                      label="Disclosure to Third Parties description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 6 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Disclosure to Third Parties list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 목록')?.content || ''}
+                      title="Disclosure to Third Parties List"
+                      label="Disclosure to Third Parties list"
+                      value={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of third party disclosures (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Disclosure to Third Parties description 2"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 설명2')?.content || ''}
+                      title="Disclosure to Third Parties Description 2"
+                      label="Disclosure to Third Parties description 2"
+                      value={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties Description 2')?.content || ''}
                       placeholder="Enter additional description"
                       type="text"
                       description="Section 6 additional description (after list)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Disclosure to Third Parties 설명2')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Disclosure to Third Parties Description 2')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3018,42 +3056,45 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">7. Data Quality and Security</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Data Security title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Data Security 제목')?.content || '7. Data Quality and Security (APPs 10 & 11)'}
+                      title="Data Security Title"
+                      label="Data Security title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Data Security Title')?.content || '7. Data Quality and Security (APPs 10 & 11)'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 7 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Data Security 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Data Security Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Data Security description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Data Security 설명')?.content || ''}
+                      title="Data Security Description"
+                      label="Data Security description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Data Security Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 7 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Data Security 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Data Security Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Data Security list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Data Security 목록')?.content || ''}
+                      title="Data Security List"
+                      label="Data Security list"
+                      value={findPolicyContent(contentItems, 'privacy', 'Data Security List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of data security measures (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Data Security 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Data Security List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3067,42 +3108,45 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">8. Access and Correction</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Access and Correction title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Access and Correction 제목')?.content || '8. Access and Correction (APPs 12 & 13)'}
+                      title="Access and Correction Title"
+                      label="Access and Correction title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Access and Correction Title')?.content || '8. Access and Correction (APPs 12 & 13)'}
                       placeholder="Enter section title"
                       type="text"
-                      description="Section 9 title"
+                      description="Section 8 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Access and Correction 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Access and Correction Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Your Rights description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Your Rights 설명')?.content || ''}
+                      title="Access and Correction Description"
+                      label="Access and Correction description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Access and Correction Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 8 description - Used in Access and Correction section"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Your Rights 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Access and Correction Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Your Rights list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Your Rights 목록')?.content || ''}
+                      title="Access and Correction List"
+                      label="Access and Correction list"
+                      value={findPolicyContent(contentItems, 'privacy', 'Access and Correction List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of user rights (comma-separated) - Used in Access and Correction section"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Your Rights 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Access and Correction List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3116,42 +3160,45 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">9. Making a Complaint</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Making a Complaint title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Making a Complaint 제목')?.content || '9. Making a Complaint'}
+                      title="Making a Complaint Title"
+                      label="Making a Complaint title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Making a Complaint Title')?.content || '9. Making a Complaint'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 9 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Making a Complaint 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Making a Complaint Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Making a Complaint description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Making a Complaint 설명')?.content || ''}
+                      title="Making a Complaint Description"
+                      label="Making a Complaint description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Making a Complaint Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 9 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Making a Complaint 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Making a Complaint Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Making a Complaint list"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Making a Complaint 목록')?.content || ''}
+                      title="Making a Complaint List"
+                      label="Making a Complaint list"
+                      value={findPolicyContent(contentItems, 'privacy', 'Making a Complaint List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of complaint procedures (comma-separated)"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Making a Complaint 목록')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Making a Complaint List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3165,28 +3212,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">10. Contact Us</h4>
                   <div className="grid grid-cols-1 gap-4 mb-4">
                     <QuickEditCard
-                      title="Contact Information title"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Information 제목')?.content || '10. Contact Us'}
+                      title="Contact Information Title"
+                      label="Contact Information title"
+                      value={findPolicyContent(contentItems, 'privacy', 'Contact Information Title')?.content || '10. Contact Us'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 10 title"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Information 제목')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Contact Information Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Contact Information description"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Information 설명')?.content || ''}
+                      title="Contact Information Description"
+                      label="Contact Information description"
+                      value={findPolicyContent(contentItems, 'privacy', 'Contact Information Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 10 description"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Information 설명')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Contact Information Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3196,13 +3245,13 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <QuickEditCard
                       title="Contact Email"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Email')?.content || 'info@selpic.com.au'}
+                      value={findPolicyContent(contentItems, 'privacy', 'Contact Email')?.content || 'info@selpic.com.au'}
                       placeholder="Enter contact email"
                       type="text"
                       description="Contact email address"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Email')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Contact Email')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3210,13 +3259,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Phone"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Phone')?.content || '+61 466 894 279'}
+                      value={findPolicyContent(contentItems, 'privacy', 'Contact Phone')?.content || '+61 466 894 279'}
                       placeholder="Enter contact phone"
                       type="text"
                       description="Contact phone number"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Phone')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Contact Phone')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3224,13 +3273,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Address"
-                      value={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Address')?.content || '7 Harvest St, Mansfield QLD 4122, Australia'}
+                      value={findPolicyContent(contentItems, 'privacy', 'Contact Address')?.content || '7 Harvest St, Mansfield QLD 4122, Australia'}
                       placeholder="Enter contact address"
                       type="text"
                       description="Contact physical address"
                       section="privacy"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'privacy' && item.title === 'Contact Address')}
+                      existingContent={findPolicyContent(contentItems, 'privacy', 'Contact Address')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3260,28 +3309,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">Header</h4>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <QuickEditCard
-                      title="Terms and Conditions title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Terms and Conditions 제목')?.content || 'Terms and Conditions'}
+                      title="Terms and Conditions Title"
+                      label="Terms and Conditions title"
+                      value={findPolicyContent(contentItems, 'terms', 'Terms and Conditions Title')?.content || 'Terms and Conditions'}
                       placeholder="Enter Terms and Conditions title"
                       type="text"
                       description="Main title of Terms of Service page"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Terms and Conditions 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Terms and Conditions Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Terms and Conditions subtitle"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Terms and Conditions 부제목')?.content || 'Last updated: September 3, 2025'}
+                      title="Terms and Conditions Subtitle"
+                      label="Terms and Conditions subtitle"
+                      value={findPolicyContent(contentItems, 'terms', 'Terms and Conditions Subtitle')?.content || 'Last updated: September 3, 2025'}
                       placeholder="Enter subtitle"
                       type="text"
                       description="Subtitle with last updated date"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Terms and Conditions 부제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Terms and Conditions Subtitle')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3295,28 +3346,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">1. Agreement to Terms</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Agreement to Terms title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Agreement to Terms 제목')?.content || 'Agreement to Terms'}
+                      title="Agreement to Terms Title"
+                      label="Agreement to Terms title"
+                      value={findPolicyContent(contentItems, 'terms', 'Agreement to Terms Title')?.content || 'Agreement to Terms'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 1 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Agreement to Terms 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Agreement to Terms Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Agreement to Terms content"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Agreement to Terms 내용')?.content || ''}
+                      title="Agreement to Terms Content"
+                      label="Agreement to Terms content"
+                      value={findPolicyContent(contentItems, 'terms', 'Agreement to Terms Content')?.content || ''}
                       placeholder="Enter section content"
                       type="text"
                       description="Section 1 content"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Agreement to Terms 내용')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Agreement to Terms Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3330,84 +3383,90 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">2. Use of Service</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Use of Service title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Use of Service 제목')?.content || 'Use of Service'}
+                      title="Use of Service Title"
+                      label="Use of Service title"
+                      value={findPolicyContent(contentItems, 'terms', 'Use of Service Title')?.content || 'Use of Service'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 2 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Use of Service 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Use of Service Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Permitted Uses title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Permitted Uses 제목')?.content || 'Permitted Uses'}
+                      title="Permitted Uses Title"
+                      label="Permitted Uses title"
+                      value={findPolicyContent(contentItems, 'terms', 'Permitted Uses Title')?.content || 'Permitted Uses'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Permitted Uses subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Permitted Uses 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Permitted Uses Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Permitted Uses list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Permitted Uses 목록')?.content || ''}
+                      title="Permitted Uses List"
+                      label="Permitted Uses list"
+                      value={findPolicyContent(contentItems, 'terms', 'Permitted Uses List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of permitted uses (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Permitted Uses 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Permitted Uses List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Prohibited Uses title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Prohibited Uses 제목')?.content || 'Prohibited Uses'}
+                      title="Prohibited Uses Title"
+                      label="Prohibited Uses title"
+                      value={findPolicyContent(contentItems, 'terms', 'Prohibited Uses Title')?.content || 'Prohibited Uses'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Prohibited Uses subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Prohibited Uses 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Prohibited Uses Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Prohibited Uses content"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Prohibited Uses 내용')?.content || ''}
+                      title="Prohibited Uses Content"
+                      label="Prohibited Uses content"
+                      value={findPolicyContent(contentItems, 'terms', 'Prohibited Uses Content')?.content || ''}
                       placeholder="Enter subsection description"
                       type="text"
                       description="Prohibited Uses subsection description"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Prohibited Uses 내용')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Prohibited Uses Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Prohibited Uses list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Prohibited Uses 목록')?.content || ''}
+                      title="Prohibited Uses List"
+                      label="Prohibited Uses list"
+                      value={findPolicyContent(contentItems, 'terms', 'Prohibited Uses List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of prohibited uses (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Prohibited Uses 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Prohibited Uses List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3421,70 +3480,75 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">3. Orders and Payment</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Orders and Payment title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Orders and Payment 제목')?.content || 'Orders and Payment'}
+                      title="Orders and Payment Title"
+                      label="Orders and Payment title"
+                      value={findPolicyContent(contentItems, 'terms', 'Orders and Payment Title')?.content || 'Orders and Payment'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 3 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Orders and Payment 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Orders and Payment Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Order Processing title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Order Processing 제목')?.content || 'Order Processing'}
+                      title="Order Processing Title"
+                      label="Order Processing title"
+                      value={findPolicyContent(contentItems, 'terms', 'Order Processing Title')?.content || 'Order Processing'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Order Processing subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Order Processing 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Order Processing Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Order Processing list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Order Processing 목록')?.content || ''}
+                      title="Order Processing List"
+                      label="Order Processing list"
+                      value={findPolicyContent(contentItems, 'terms', 'Order Processing List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of order processing terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Order Processing 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Order Processing List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Payment Terms title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Payment Terms 제목')?.content || 'Payment Terms'}
+                      title="Payment Terms Title"
+                      label="Payment Terms title"
+                      value={findPolicyContent(contentItems, 'terms', 'Payment Terms Title')?.content || 'Payment Terms'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Payment Terms subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Payment Terms 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Payment Terms Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Payment Terms list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Payment Terms 목록')?.content || ''}
+                      title="Payment Terms List"
+                      label="Payment Terms list"
+                      value={findPolicyContent(contentItems, 'terms', 'Payment Terms List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of payment terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Payment Terms 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Payment Terms List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3498,70 +3562,75 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">4. Intellectual Property</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Intellectual Property title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Intellectual Property 제목')?.content || 'Intellectual Property'}
+                      title="Intellectual Property Title"
+                      label="Intellectual Property title"
+                      value={findPolicyContent(contentItems, 'terms', 'Intellectual Property Title')?.content || 'Intellectual Property'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 4 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Intellectual Property 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Intellectual Property Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Selpic Rights — title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Selpic Rights Title')?.content || 'Selpic\'s Rights'}
+                      title="Selpic Rights Title"
+                      label="Selpic Rights — title"
+                      value={findPolicyContent(contentItems, 'terms', 'Selpic Rights Title')?.content || 'Selpic\'s Rights'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Selpic Rights subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Selpic Rights Title')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Selpic Rights Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Selpic Rights — body"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Selpic Rights Content')?.content || ''}
+                      title="Selpic Rights Content"
+                      label="Selpic Rights — body"
+                      value={findPolicyContent(contentItems, 'terms', 'Selpic Rights Content')?.content || ''}
                       placeholder="Enter content"
                       type="text"
                       description="Selpic Rights subsection body"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Selpic Rights Content')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Selpic Rights Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="User Content title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'User Content 제목')?.content || 'User Content'}
+                      title="User Content Title"
+                      label="User Content title"
+                      value={findPolicyContent(contentItems, 'terms', 'User Content Title')?.content || 'User Content'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="User Content subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'User Content 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'User Content Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="User Content list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'User Content 목록')?.content || ''}
+                      title="User Content List"
+                      label="User Content list"
+                      value={findPolicyContent(contentItems, 'terms', 'User Content List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of user content terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'User Content 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'User Content List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3575,70 +3644,75 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">5. Limitation of Liability</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Limitation of Liability title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 제목')?.content || 'Limitation of Liability'}
+                      title="Limitation of Liability Title"
+                      label="Limitation of Liability title"
+                      value={findPolicyContent(contentItems, 'terms', 'Limitation of Liability Title')?.content || 'Limitation of Liability'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 5 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Limitation of Liability Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Limitation of Liability content"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 내용')?.content || ''}
+                      title="Limitation of Liability Content"
+                      label="Limitation of Liability content"
+                      value={findPolicyContent(contentItems, 'terms', 'Limitation of Liability Content')?.content || ''}
                       placeholder="Enter section content"
                       type="text"
                       description="Section 5 content"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 내용')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Limitation of Liability Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Limitation of Liability list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 목록')?.content || ''}
+                      title="Limitation of Liability List"
+                      label="Limitation of Liability list"
+                      value={findPolicyContent(contentItems, 'terms', 'Limitation of Liability List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of limitation of liability terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Limitation of Liability List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Limitation of Liability content 2"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 내용2')?.content || ''}
+                      title="Limitation of Liability Content 2"
+                      label="Limitation of Liability content 2"
+                      value={findPolicyContent(contentItems, 'terms', 'Limitation of Liability Content 2')?.content || ''}
                       placeholder="Enter additional section content"
                       type="text"
                       description="Section 5 additional content"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 내용2')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Limitation of Liability Content 2')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Limitation of Liability list 2"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 목록2')?.content || ''}
+                      title="Limitation of Liability List 2"
+                      label="Limitation of Liability list 2"
+                      value={findPolicyContent(contentItems, 'terms', 'Limitation of Liability List 2')?.content || ''}
                       placeholder="Enter additional list items separated by commas"
                       type="text"
                       description="Additional list of limitation of liability terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Limitation of Liability 목록2')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Limitation of Liability List 2')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3652,70 +3726,75 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">6. Returns and Refunds</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Returns and Refunds title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Returns and Refunds 제목')?.content || 'Returns and Refunds'}
+                      title="Returns and Refunds Title"
+                      label="Returns and Refunds title"
+                      value={findPolicyContent(contentItems, 'terms', 'Returns and Refunds Title')?.content || 'Returns and Refunds'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 6 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Returns and Refunds 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Returns and Refunds Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Return Policy title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Return Policy 제목')?.content || 'Return Policy'}
+                      title="Return Policy Title"
+                      label="Return Policy title"
+                      value={findPolicyContent(contentItems, 'terms', 'Return Policy Title')?.content || 'Return Policy'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Return Policy subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Return Policy 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Return Policy Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Return Policy list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Return Policy 목록')?.content || ''}
+                      title="Return Policy List"
+                      label="Return Policy list"
+                      value={findPolicyContent(contentItems, 'terms', 'Return Policy List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of return policy terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Return Policy 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Return Policy List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Refund Process title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Refund Process 제목')?.content || 'Refund Process'}
+                      title="Refund Process Title"
+                      label="Refund Process title"
+                      value={findPolicyContent(contentItems, 'terms', 'Refund Process Title')?.content || 'Refund Process'}
                       placeholder="Enter subsection title"
                       type="text"
                       description="Refund Process subsection title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Refund Process 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Refund Process Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Refund Process list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Refund Process 목록')?.content || ''}
+                      title="Refund Process List"
+                      label="Refund Process list"
+                      value={findPolicyContent(contentItems, 'terms', 'Refund Process List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of refund process terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Refund Process 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Refund Process List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3729,28 +3808,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">7. Changes to Terms</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Changes to Terms title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Changes to Terms 제목')?.content || 'Changes to Terms'}
+                      title="Changes to Terms Title"
+                      label="Changes to Terms title"
+                      value={findPolicyContent(contentItems, 'terms', 'Changes to Terms Title')?.content || 'Changes to Terms'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 7 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Changes to Terms 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Changes to Terms Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Changes to Terms content"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Changes to Terms 내용')?.content || ''}
+                      title="Changes to Terms Content"
+                      label="Changes to Terms content"
+                      value={findPolicyContent(contentItems, 'terms', 'Changes to Terms Content')?.content || ''}
                       placeholder="Enter section content"
                       type="text"
                       description="Section 7 content"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Changes to Terms 내용')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Changes to Terms Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3764,42 +3845,45 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">8. Governing Law</h4>
                   <div className="grid grid-cols-1 gap-4">
                     <QuickEditCard
-                      title="Governing Law title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Governing Law 제목')?.content || '8. Governing Law'}
+                      title="Governing Law Title"
+                      label="Governing Law title"
+                      value={findPolicyContent(contentItems, 'terms', 'Governing Law Title')?.content || '8. Governing Law'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 9 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Governing Law 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Governing Law Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Governing Law content"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Governing Law 내용')?.content || ''}
+                      title="Governing Law Content"
+                      label="Governing Law content"
+                      value={findPolicyContent(contentItems, 'terms', 'Governing Law Content')?.content || ''}
                       placeholder="Enter section content"
                       type="text"
                       description="Section 8 content"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Governing Law 내용')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Governing Law Content')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Governing Law list"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Governing Law 목록')?.content || ''}
+                      title="Governing Law List"
+                      label="Governing Law list"
+                      value={findPolicyContent(contentItems, 'terms', 'Governing Law List')?.content || ''}
                       placeholder="Enter list items separated by commas"
                       type="text"
                       description="List of governing law terms (comma-separated)"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Governing Law 목록')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Governing Law List')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3813,28 +3897,30 @@ export default function ContentManagementPage() {
                   <h4 className="text-md font-semibold text-gray-900 mb-4">9. Contact Information</h4>
                   <div className="grid grid-cols-1 gap-4 mb-4">
                     <QuickEditCard
-                      title="Contact Information title"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Information 제목')?.content || 'Contact Us'}
+                      title="Contact Information Title"
+                      label="Contact Information title"
+                      value={findPolicyContent(contentItems, 'terms', 'Contact Information Title')?.content || 'Contact Us'}
                       placeholder="Enter section title"
                       type="text"
                       description="Section 9 title"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Information 제목')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Contact Information Title')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
                       }}
                     />
                     <QuickEditCard
-                      title="Contact Information description"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Information 설명')?.content || ''}
+                      title="Contact Information Description"
+                      label="Contact Information description"
+                      value={findPolicyContent(contentItems, 'terms', 'Contact Information Description')?.content || ''}
                       placeholder="Enter section description"
                       type="text"
                       description="Section 9 description"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Information 설명')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Contact Information Description')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3844,13 +3930,13 @@ export default function ContentManagementPage() {
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <QuickEditCard
                       title="Contact Email"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Email')?.content || 'info@selpic.com.au'}
+                      value={findPolicyContent(contentItems, 'terms', 'Contact Email')?.content || 'info@selpic.com.au'}
                       placeholder="Enter contact email"
                       type="text"
                       description="Contact email address"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Email')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Contact Email')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3858,13 +3944,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Phone"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Phone')?.content || '+1 (555) 123-4567'}
+                      value={findPolicyContent(contentItems, 'terms', 'Contact Phone')?.content || '+1 (555) 123-4567'}
                       placeholder="Enter contact phone"
                       type="text"
                       description="Contact phone number"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Phone')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Contact Phone')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3872,13 +3958,13 @@ export default function ContentManagementPage() {
                     />
                     <QuickEditCard
                       title="Contact Address"
-                      value={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Address')?.content || '123 Sticker Street, Design City, DC 12345'}
+                      value={findPolicyContent(contentItems, 'terms', 'Contact Address')?.content || '123 Sticker Street, Design City, DC 12345'}
                       placeholder="Enter contact address"
                       type="text"
                       description="Contact physical address"
                       section="terms"
                       onSave={handleQuickEditSave}
-                      existingContent={contentItems.find(item => item.section === 'terms' && item.title === 'Contact Address')}
+                      existingContent={findPolicyContent(contentItems, 'terms', 'Contact Address')}
                       showNotification={(type, message) => {
                         if (type === 'success') alert(message)
                         else if (type === 'error') alert(`Error: ${message}`)
@@ -3942,7 +4028,7 @@ export default function ContentManagementPage() {
                   value={contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize Button')?.content || contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize 버튼')?.content || 'Stamp Products'}
                   placeholder="Enter button text"
                   type="text"
-                  description="Text for Customize button"
+                  description="Text for the second hero button. Hidden when its link matches the Browse button or is /stamp or /phone-cases."
                   section="about"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize Button') || contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize 버튼')}
@@ -3962,9 +4048,9 @@ export default function ContentManagementPage() {
                 <QuickEditCard
                   title="Hero Customize Button Link"
                   value={contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize Button Link')?.linkUrl || contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize 버튼 링크')?.linkUrl || '/stamp'}
-                  placeholder="Enter link URL (e.g., /stamp)"
+                  placeholder="Enter link URL (e.g., /custom-design)"
                   type="url"
-                  description="Link URL for Stamp Products button"
+                  description="Link for the second hero button. Use a different link from the Browse button; /stamp and /phone-cases keep it hidden."
                   section="about"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize Button Link') || contentItems.find(item => item.section === 'about' && item.title === 'Hero Customize 버튼 링크')}
@@ -4089,7 +4175,7 @@ export default function ContentManagementPage() {
                   value={contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating Button')?.content || contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating 버튼')?.content || 'Start Creating'}
                   placeholder="Enter button text"
                   type="text"
-                  description="Text for Start Creating button"
+                  description="Text for the second CTA button. Hidden when its link matches the Browse Products button or is /stamp or /phone-cases."
                   section="about"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating Button') || contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating 버튼')}
@@ -4109,9 +4195,9 @@ export default function ContentManagementPage() {
                 <QuickEditCard
                   title="CTA Start Creating Button Link"
                   value={contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating Button Link')?.linkUrl || contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating 버튼 링크')?.linkUrl || '/phone-cases'}
-                  placeholder="Enter link URL (e.g., /phone-cases)"
+                  placeholder="Enter link URL (e.g., /custom-design)"
                   type="url"
-                  description="Link URL for Phone Case button"
+                  description="Link for the second CTA button. Use a different link from the Browse Products button; /stamp and /phone-cases keep it hidden."
                   section="about"
                   onSave={handleQuickEditSave}
                   existingContent={contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating Button Link') || contentItems.find(item => item.section === 'about' && item.title === 'CTA Start Creating 버튼 링크')}
@@ -4147,16 +4233,20 @@ export default function ContentManagementPage() {
                     className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                   />
                 </div>
-                <button
-                  onClick={() => {
-                    setEditingContent(null)
-                    setIsModalOpen(true)
-                  }}
-                  className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 flex items-center space-x-2"
-                >
-                  <Plus size={18} />
-                  <span>Add New Content</span>
-                </button>
+                {addableContentTitles.length > 0 ? (
+                  <button
+                    onClick={() => {
+                      setEditingContent(null)
+                      setIsModalOpen(true)
+                    }}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 flex items-center space-x-2"
+                  >
+                    <Plus size={18} />
+                    <span>Add New Content</span>
+                  </button>
+                ) : isManagedCmsContentSection(selectedSection) && (
+                  <p className="text-sm text-gray-500">All fields for this section already exist. Edit them below.</p>
+                )}
               </div>
             </div>
           )}
@@ -4379,17 +4469,28 @@ export default function ContentManagementPage() {
               <h3 className="text-lg font-semibold text-gray-900">
                 {allSections.find(s => s.id === selectedSection)?.name || 'Content'} ({filteredContent.length} items)
               </h3>
+              {isManagedCmsContentSection(selectedSection) && (
+                <p className="mt-1 text-sm text-gray-600">
+                  Deactivating or deleting most items makes the page fall back to its default text. Saving an item in Quick Edit reactivates it.
+                </p>
+              )}
             </div>
             
             {filteredContent.length === 0 ? (
               <div className="px-6 py-12 text-center text-gray-500">
                 <FileText className="mx-auto h-12 w-12 text-gray-400 mb-4" />
                 <p className="text-lg font-medium">No content found</p>
-                <p className="text-sm">Add new content to get started</p>
+                <p className="text-sm">
+                  {addableContentTitles.length > 0 ? 'Add new content to get started' : 'This section has no matching content items.'}
+                </p>
               </div>
             ) : (
               <div className="divide-y divide-gray-200">
-                {filteredContent.map((content) => (
+                {filteredContent.map((content) => {
+                  const usage = cmsContentUsage(content.section, content.title)
+                  const shape = cmsContentFieldShape(content.section, content.title)
+                  const inactiveEffect = content.isActive ? '' : cmsContentRemovalEffect(content.section, content.title, 'deactivate')
+                  return (
                   <div key={content.id} className="px-6 py-4 hover:bg-gray-50">
                     <div className="flex items-center justify-between">
                       <div className="flex-1">
@@ -4405,16 +4506,27 @@ export default function ContentManagementPage() {
                           <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
                             {content.type}
                           </span>
+                          {usage !== 'used' && (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                              {usage === 'reserved' ? 'Reserved, not shown' : 'Unused, not shown on site'}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 text-sm text-gray-600 line-clamp-2">
-                          {content.content}
+                          {shape.showMedia ? content.mediaUrl : !shape.showContent && shape.showLink ? content.linkUrl || 'No link set' : content.content}
                         </p>
+                        {usage === 'used' && shape.hint && (
+                          <p className="mt-1 text-xs text-gray-500">{shape.hint}</p>
+                        )}
+                        {inactiveEffect && (
+                          <p className="mt-1 text-xs text-amber-700">Inactive: {inactiveEffect}</p>
+                        )}
                         <p className="mt-1 text-xs text-gray-500">
                           Created: {new Date(content.createdAt).toISOString().split('T')[0]}
                         </p>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <button
+                        {(shape.showActive || !content.isActive) && <button
                           onClick={() => handleToggleStatus(content.id)}
                           className={`p-2 rounded-lg ${
                             content.isActive 
@@ -4424,7 +4536,7 @@ export default function ContentManagementPage() {
                           title={content.isActive ? 'Deactivate' : 'Activate'}
                         >
                           {content.isActive ? <EyeOff size={16} /> : <Eye size={16} />}
-                        </button>
+                        </button>}
                         <button
                           onClick={() => handleEdit(content)}
                           className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg"
@@ -4442,7 +4554,8 @@ export default function ContentManagementPage() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -4455,6 +4568,8 @@ export default function ContentManagementPage() {
             isOpen={isModalOpen}
             content={editingContent}
             section={selectedSection}
+            availableTitles={addableContentTitles}
+            defaultOrder={contentItems.filter(item => item.section === selectedSection).length + 1}
             onClose={() => {
               setIsModalOpen(false)
               setEditingContent(null)
@@ -4464,11 +4579,7 @@ export default function ContentManagementPage() {
                 updateContent(editingContent.id, data)
                 showNotificationToast('success', 'Content has been updated.')
               } else {
-                addContent({
-                  ...data,
-                  order: contentItems.filter(item => item.section === selectedSection).length + 1,
-                  isActive: true
-                })
+                addContent(data)
                 showNotificationToast('success', 'New content has been added.')
               }
               setIsModalOpen(false)

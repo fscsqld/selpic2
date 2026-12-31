@@ -7,6 +7,7 @@ import { useStore, Product } from '@/lib/store'
 import { useUserAuth } from '@/lib/userAuth'
 import { useTranslation } from '@/lib/useTranslation'
 import { useContentStore } from '@/lib/contentStore'
+import { findCustomDesignCategory } from '@/lib/homepageCategoryCard'
 import { getStickerFonts, getEffectiveFont, type FontConfig } from '@/lib/fontList'
 import { Type, Palette, Package, X, Gamepad2, ChevronDown, ChevronUp, BookOpen } from 'lucide-react'
 import Header from '@/components/Header'
@@ -69,7 +70,7 @@ function CustomDesignContent() {
 
   useEffect(() => {
     const categories = getActiveCategoryItems()
-    const customDesign = categories.find(c => c.title === 'Custom Design')
+    const customDesign = findCustomDesignCategory(categories)
     const bg = customDesign?.backgroundImage?.trim()
     if (!bg || bg.startsWith('indexeddb://')) {
       setBackgroundImageUrl(DEFAULT_BG_IMAGE)

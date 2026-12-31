@@ -95,82 +95,16 @@ function ImageManagementPageContent() {
     getOrphanedFiles
   } = useMediaStore()
 
-  const lastRemoteMediaVersionRef = useRef<string>('')
 
-  const mediaSignature = useCallback((list: MediaFile[]): string => {
-    return list
-      .map((f) => {
-        const uploadedAt =
-          f.uploadedAt instanceof Date ? f.uploadedAt.toISOString() : String(f.uploadedAt || '')
-        return `${f.id}|${f.productId || ''}|${f.url || ''}|${f.order ?? ''}|${uploadedAt}`
-      })
-      .sort()
-      .join('||')
-  }, [])
-
-  /**
-   * Merge `/api/media/public` into the editor store without undoing local deletes.
-   * Old behavior `[...remote, ...pendingOnly]` re-applied every server row whenever the server
-   * snapshot was stale, so a delete could disappear locally and the next POST re-published removed assets.
-   * New behavior: membership follows `local` order; server rows hydrate fields for ids still present;
-   * ids only on the client stay until POST succeeds.
-   */
-  const mergeRemoteWithLocalPending = useCallback((remote: MediaFile[], local: MediaFile[]): MediaFile[] => {
-    const remoteById = new Map(remote.map((f) => [f.id, f]))
-    if (local.length === 0) {
-      // First pull only — do not refill from stale server after local delete-all.
-      if (!lastRemoteMediaVersionRef.current) return remote
-      return []
-    }
-    return local.map((f) => {
-      const r = remoteById.get(f.id)
-      return (r ? { ...r, ...f } : f) as MediaFile
-    })
-  }, [])
-
-  const syncMediaFromServer = useCallback(async (force = false): Promise<boolean> => {
+  /** Merge the uncached server snapshot; local deletes and unsent edits are preserved (lib/mediaMerge). */
+  const syncMediaFromServer = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await fetch('/api/media/public', { cache: 'no-store' })
-      if (!res.ok) return false
-      const payload = (await res.json()) as {
-        success?: boolean
-        updatedAt?: string | null
-        mediaFiles?: unknown[]
-      }
-      if (!payload.success || !Array.isArray(payload.mediaFiles)) return false
-
-      const remote = payload.mediaFiles
-        .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
-        .map((m) => ({
-          ...(m as unknown as MediaFile),
-          uploadedAt:
-            typeof m.uploadedAt === 'string' ? new Date(m.uploadedAt) : (m.uploadedAt as Date),
-        }))
-
-      const remoteVersion = payload.updatedAt || mediaSignature(remote)
-      const local = useMediaStore.getState().mediaFiles
-      const merged = mergeRemoteWithLocalPending(remote, local)
-      const localSig = mediaSignature(local)
-      const mergedSig = mediaSignature(merged)
-
-      // Same server version as last pull but this browser may still have unsynced rows — merge anyway.
-      if (!force && remoteVersion && remoteVersion === lastRemoteMediaVersionRef.current) {
-        if (mergedSig !== localSig) {
-          useMediaStore.setState({ mediaFiles: merged })
-        }
-        return true
-      }
-
-      if (mergedSig !== localSig) {
-        useMediaStore.setState({ mediaFiles: merged })
-      }
-
-      lastRemoteMediaVersionRef.current = remoteVersion || ''
-      return true
+      const { pullMediaFromServer } = await import('@/lib/mediaSyncScheduler')
+      return await pullMediaFromServer()
     } catch {
       return false
     }
-  }, [mediaSignature, mergeRemoteWithLocalPending])
+  }, [])
   
   // 미디어 파일 변경 감지 (다른 탭/페이지에서 변경 시)
   useEffect(() => {
@@ -361,8 +295,7 @@ function ImageManagementPageContent() {
       deleteMediaFilesFromStore(ids)
       const after = useMediaStore.getState().mediaFiles
       flushMediaStoreToLocalStorage(after)
-      // Prevent syncMediaFromServer from refilling zustand from stale server when local list is empty.
-      lastRemoteMediaVersionRef.current = new Date().toISOString()
+
       // Push server snapshot BEFORE any hydrate/merge from a stale public GET.
       const synced = await forceMediaSync()
       const { hydrateMediaStoreFromLocalStorage } = await import('@/lib/mediaGalleryLocal')
@@ -371,7 +304,7 @@ function ImageManagementPageContent() {
       // never wipe an unrelated primary just because gallery links are empty.
       await clearStorefrontProductsUsingMediaUrls(droppedUrls)
       if (synced) {
-        lastRemoteMediaVersionRef.current = new Date().toISOString()
+
         // Drop selection + force UI list to match store (selected rows must disappear immediately).
         setSelectedFiles((prev) => {
           const next = new Set(prev)
@@ -506,7 +439,8 @@ function ImageManagementPageContent() {
         activeTab === 'product' ? productName : undefined,
         editedData.name,
         handleWebPProgress, // WebP 변환 진행률 콜백 전달
-        targetUsage // 🆕 탭에 따라 usage 자동 설정
+        targetUsage, // 🆕 탭에 따라 usage 자동 설정
+        editedData.thumbnailTime
       )
       
       // WebP 변환 완료 후 진행률 초기화
@@ -631,8 +565,7 @@ function ImageManagementPageContent() {
             setIsEditStageOpen(false)
             setEditStageFile(null)
             setPendingFiles([])
-            void forceMediaSync()
-            showNotification('success', `Files uploaded (verification may be incomplete)`)
+            void syncMediaWithNotice(`Files uploaded (verification may be incomplete)`)
             setSelectedProductId('')
           }
         } else {
@@ -770,6 +703,14 @@ function ImageManagementPageContent() {
   }
 
   // Bulk Action 핸들러들
+  const syncMediaWithNotice = async (successMessage: string) => {
+    const synced = await forceMediaSync()
+    showNotification(
+      synced ? 'success' : 'error',
+      synced ? successMessage : 'Saved on this device only. Server sync failed, so customers do not see this change.'
+    )
+  }
+
   const handleBulkCategoryChange = (newCategory: string) => {
     if (selectedFiles.size === 0) return
     
@@ -805,7 +746,7 @@ function ImageManagementPageContent() {
       setSelectedFiles(new Set())
       setIsBulkActionModalOpen(false)
       setBulkAction(null)
-      showNotification('success', `Moved ${count} file(s) to ${categoryName}`)
+      void syncMediaWithNotice(`Moved ${count} file(s) to ${categoryName}`)
     } else {
       // Product 탭: category를 업데이트
       const categoryName = PRODUCT_CATEGORIES.find(c => c.id === newCategory)?.name || newCategory
@@ -816,7 +757,7 @@ function ImageManagementPageContent() {
       setSelectedFiles(new Set())
       setIsBulkActionModalOpen(false)
       setBulkAction(null)
-      showNotification('success', `Moved ${count} file(s) to ${categoryName}`)
+      void syncMediaWithNotice(`Moved ${count} file(s) to ${categoryName}`)
     }
   }
 
@@ -889,7 +830,7 @@ function ImageManagementPageContent() {
     setSelectedFiles(new Set())
     setIsBulkActionModalOpen(false)
     setBulkAction(null)
-    showNotification('success', `Changed tag to "${tagLabel}" for ${count} file(s)`)
+    void syncMediaWithNotice(`Changed tag to "${tagLabel}" for ${count} file(s)`)
   }
 
   const handleBulkDelete = () => {
@@ -1062,7 +1003,7 @@ function ImageManagementPageContent() {
     const categoryForReorder = activeTab === 'content' ? 'general' : activeCategory
     reorderFiles(fileIds, categoryForReorder, activeTab === 'product' ? (selectedProductId || undefined) : undefined)
     
-    showNotification('success', 'File order updated successfully')
+    void syncMediaWithNotice('File order updated successfully')
   }
 
   return (

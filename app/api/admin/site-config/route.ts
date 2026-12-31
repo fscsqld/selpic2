@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { STOREFRONT_CMS_CONFIG_KEY } from '@/lib/siteConfigConstants'
-import { parseSiteConfigWriteBody } from '@/lib/siteConfigWritePayload'
+import { parseSiteConfigWriteBody, unwrapSiteConfigValue } from '@/lib/siteConfigWritePayload'
+import {
+  SITE_CONFIG_CONFLICT_MESSAGE,
+  isSameSiteConfigContent,
+  isSiteConfigWriteConflict,
+  nextSiteConfigVersion,
+  parseSiteConfigVersion,
+  readExpectedSiteConfigVersions,
+} from '@/lib/siteConfigVersion'
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import { requireAdminPermission } from '@/lib/supabase/requireAdminPermission'
 
@@ -43,18 +51,71 @@ export async function PUT(req: Request) {
 
   try {
     const admin = getSupabaseAdmin()
-    const { data, error } = await admin
-      .from('site_configs')
-      .upsert(
-        {
-          config_key: STOREFRONT_CMS_CONFIG_KEY,
-          value: parsed.value,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'config_key' }
+    const expected = readExpectedSiteConfigVersions(body)
+    const requestedMs = parseSiteConfigVersion((body as { writeVersion?: unknown }).writeVersion)
+    const nowMs = Date.now()
+    // Accept the tab's version so a retry after a lost response is not treated as a conflict.
+    const writeMs =
+      requestedMs !== null && Math.abs(requestedMs - nowMs) < 10 * 60 * 1000 ? requestedMs : nowMs
+
+    let currentVersion: string | null = null
+    if (expected.length > 0) {
+      const { data: current, error: readError } = await admin
+        .from('site_configs')
+        .select('value, updated_at')
+        .eq('config_key', STOREFRONT_CMS_CONFIG_KEY)
+        .maybeSingle()
+      if (readError) {
+        return NextResponse.json(
+          { success: false, message: readError.message },
+          { status: 500, headers: jsonHeaders }
+        )
+      }
+      currentVersion = current?.updated_at || null
+      if (currentVersion) {
+        if (isSameSiteConfigContent(unwrapSiteConfigValue(current?.value), parsed.value)) {
+          return NextResponse.json(
+            { success: true, configKey: STOREFRONT_CMS_CONFIG_KEY, updatedAt: currentVersion },
+            { headers: jsonHeaders }
+          )
+        }
+        if (isSiteConfigWriteConflict(expected, currentVersion)) {
+          return NextResponse.json(
+            { success: false, conflict: true, message: SITE_CONFIG_CONFLICT_MESSAGE },
+            { status: 409, headers: jsonHeaders }
+          )
+        }
+      }
+    }
+
+    const updatedAt = nextSiteConfigVersion(currentVersion, writeMs)
+    const { data, error } = currentVersion
+      ? await admin
+          .from('site_configs')
+          .update({ value: parsed.value, updated_at: updatedAt })
+          .eq('config_key', STOREFRONT_CMS_CONFIG_KEY)
+          .eq('updated_at', currentVersion)
+          .select('config_key, updated_at')
+          .maybeSingle()
+      : await admin
+          .from('site_configs')
+          .upsert(
+            {
+              config_key: STOREFRONT_CMS_CONFIG_KEY,
+              value: parsed.value,
+              updated_at: updatedAt,
+            },
+            { onConflict: 'config_key' }
+          )
+          .select('config_key, updated_at')
+          .maybeSingle()
+
+    if (!error && currentVersion && !data?.config_key) {
+      return NextResponse.json(
+        { success: false, conflict: true, message: SITE_CONFIG_CONFLICT_MESSAGE },
+        { status: 409, headers: jsonHeaders }
       )
-      .select('config_key')
-      .maybeSingle()
+    }
 
     if (error) {
       return NextResponse.json(
@@ -71,7 +132,7 @@ export async function PUT(req: Request) {
     }
 
     return NextResponse.json(
-      { success: true, configKey: data.config_key },
+      { success: true, configKey: data.config_key, updatedAt: data.updated_at || updatedAt },
       { headers: jsonHeaders }
     )
   } catch (e) {

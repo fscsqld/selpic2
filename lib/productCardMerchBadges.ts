@@ -44,3 +44,11 @@ export function productCardHasAnyMerchBadge(badges: ProductCardMerchBadges): boo
     badges.showLimitedEdition
   )
 }
+
+/** Custom limited edition copy for product and customize pages; '' when off or unset. */
+export function limitedEditionNote(
+  product: { isLimitedEdition?: boolean; limitedEditionText?: string } | null | undefined
+): string {
+  if (!product?.isLimitedEdition || typeof product.limitedEditionText !== 'string') return ''
+  return product.limitedEditionText.trim()
+}

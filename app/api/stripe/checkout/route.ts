@@ -137,7 +137,7 @@ async function validateTotalsAndBuildLineItems(
     subtotal: Number((itemsSubtotalCents / 100).toFixed(2)),
     vipGradeCode: gradeCode,
   }
-  const shippingValidated = await applyServerShippingToDraft(draftWithCatalogSubtotal)
+  const shippingValidated = await applyServerShippingToDraft(draftWithCatalogSubtotal, { applyVip })
   const moneyValidated = await applyServerCheckoutMoney({
     orderDraft: shippingValidated,
     sessionEmail,

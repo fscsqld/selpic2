@@ -36,6 +36,7 @@ import { buildOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
 import {
   chargedShippingContextForCart,
   computeChargedShippingPrice,
+  describeVipFreeShippingForCart,
   isExpressPostShippingOption,
 } from '@/lib/shipping/computeChargedShippingPrice'
 import {
@@ -63,6 +64,7 @@ import {
   orderHasPreorderItems,
 } from '@/lib/marketSPreorder'
 import { getCheckoutDispatchNote } from '@/lib/orderDispatchTime'
+import { paymentOrderLimitMessage } from '@/lib/checkout/checkoutAdminGuards'
 
 export default function CheckoutPage() {
   const router = useRouter()
@@ -148,16 +150,6 @@ export default function CheckoutPage() {
   }
   const defaultPaymentOption = paymentOptions[0]
   
-  // 디버깅: Promo Codes 로드 확인
-  useEffect(() => {
-    if (_hasHydrated) {
-      console.log('📦 Promo Codes loaded:', {
-        count: promoCodes?.length || 0,
-        codes: promoCodes?.map(c => c.code) || [],
-        active: promoCodes?.filter(c => c.isActive).map(c => c.code) || []
-      })
-    }
-  }, [_hasHydrated, promoCodes])
   const { t } = useTranslation()
 
   // Ensure checkout discounts use server VIP (admin manual override ∪ sales), same as payment APIs.
@@ -444,31 +436,47 @@ export default function CheckoutPage() {
     }) : []
   }
 
+  const hasVipFreeShipping = (subtotal: number) => {
+    if (!vipMember || !currentUser || currentUser.currentGrade === undefined) return false
+    const vipBenefit = getVIPGradeBenefitForCheckout(
+      currentUser.currentGrade,
+      subtotal,
+      buildCartItemsForDiscount()
+    )
+    return Boolean(vipBenefit?.freeShipping)
+  }
+
+  // Includes the VIP benefit. Do not override this price elsewhere in checkout.
   const getShippingPrice = (option: ShippingOption | null) => {
     if (!option) return 0
     const subtotal = calculateSubtotal()
-
-    let vipFreeShipping = false
-    if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
-      const gradeCode = currentUser.currentGrade
-      const cartItemsForDiscount = buildCartItemsForDiscount()
-      const vipBenefit = getVIPGradeBenefitForCheckout(gradeCode, subtotal, cartItemsForDiscount)
-      vipFreeShipping = Boolean(vipBenefit?.freeShipping)
-    }
 
     // Same helper as cart + server applyServerShippingToDraft (avoids checkout mismatch).
     return computeChargedShippingPrice(
       option,
       subtotal,
       freeShippingSettings,
-      vipFreeShipping,
+      hasVipFreeShipping(subtotal),
       chargedShippingContextForCart(shippingRequirement.requiresParcel, allShippingOptions)
     )
   }
 
+  /** Explains a partly covered upgrade price. Empty when the price is free or full. */
+  const getShippingUpgradeNote = (option: ShippingOption | null) => {
+    if (!option) return ''
+    const charged = getShippingPrice(option)
+    if (!(charged > 0 && charged < Number(option.price))) return ''
+    if (hasVipFreeShipping(calculateSubtotal())) {
+      return 'Upgrade: your VIP free shipping covers regular tracked delivery, so you pay only the difference.'
+    }
+    return isExpressPostShippingOption(option)
+      ? 'Express Post is an upgrade. Free shipping covers regular tracked delivery; you pay the Express difference.'
+      : ''
+  }
+
   const calculateTotal = (): number => {
     const subtotal = calculateSubtotal()
-    let shipping = getShippingPrice(selectedShipping)
+    const shipping = getShippingPrice(selectedShipping)
     const cartItemsForDiscount = buildCartItemsForDiscount()
     // 스토어가 아직 하이드레이션되지 않았다면 할인 계산을 건너뛰고 이후 리렌더에서 반영
     if (_hasHydrated === false) {
@@ -516,10 +524,6 @@ export default function CheckoutPage() {
       
       if (vipBenefit) {
         vipDiscount = vipBenefit.discount
-        // VIP 무료배송이면 배송비 0 처리
-        if (vipBenefit.freeShipping) {
-          shipping = 0
-        }
         console.log(`✅ calculateTotal - ${gradeName} 등급 할인 적용:`, {
           gradeCode,
           gradeName,
@@ -651,13 +655,6 @@ export default function CheckoutPage() {
     // 코드 정규화: 공백 제거 및 대문자 변환
     const normalizedCode = promoCodeInput.trim().toUpperCase()
     
-    console.log('🔍 Applying promo code:', {
-      code: normalizedCode,
-      subtotal,
-      cartItems,
-      cartLength: cart.length
-    })
-    
     const validation = validatePromoCode(
       normalizedCode,
       subtotal,
@@ -667,8 +664,6 @@ export default function CheckoutPage() {
       (vipMember ? currentUser?.email : formData.email) || formData.email,
       (vipMember ? currentUser?.phone : formData.phone) || formData.phone
     )
-    
-    console.log('✅ Validation result:', validation)
     
     if (!validation.valid) {
       setPromoCodeError(validation.error || 'Invalid promo code')
@@ -1396,7 +1391,17 @@ export default function CheckoutPage() {
                   </li>
                   <li>• Choose an option marked “Tracking: Included” if you need delivery tracking.</li>
                   <li>• Insurance is included only when the selected option says “Insurance: Included”.</li>
-                  <li>• Eligible VIP free-shipping benefits are applied automatically to the price shown.</li>
+                  <li>
+                    •{' '}
+                    {hasVipFreeShipping(calculateSubtotal())
+                      ? describeVipFreeShippingForCart({
+                          requiresParcel: shippingRequirement.requiresParcel,
+                          options: allShippingOptions,
+                          subtotal: calculateSubtotal(),
+                          freeShipping: freeShippingSettings,
+                        })
+                      : 'Eligible VIP free-shipping benefits are applied automatically to the price shown.'}
+                  </li>
                 </ul>
               </div>
 
@@ -1452,6 +1457,9 @@ export default function CheckoutPage() {
                         Pickup hours: Mon–Fri 9am–3pm. Sat–Sun closed. 7 Harvest St, Mansfield QLD 4122.
                       </p>
                     )}
+                    {hasVipFreeShipping(calculateSubtotal()) && getShippingUpgradeNote(selectedShipping) && (
+                      <p className="text-xs text-amber-800 mt-1">{getShippingUpgradeNote(selectedShipping)}</p>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowShippingOptions(true)}
@@ -1464,7 +1472,7 @@ export default function CheckoutPage() {
 
                 {showShippingOptions && shippingOptions.map((option) => {
                   const isClickAndCollect =
-                    option.id === 'local-pickup' || option.id === 'click-collect-mansfield'
+                    option.id === 'local-pickup' || option.id === 'click-collect-mansfield' || option.type === 'pickup'
 
                   const isSelected = selectedShipping?.id === option.id
 
@@ -1497,14 +1505,11 @@ export default function CheckoutPage() {
                               Pickup hours: Mon–Fri 9am–3pm. Sat–Sun closed. 7 Harvest St, Mansfield QLD 4122.
                             </p>
                           )}
-                          {isExpressPostShippingOption(option) &&
-                            getShippingPrice(option) > 0 &&
-                            getShippingPrice(option) < Number(option.price) && (
-                              <p className="text-xs text-amber-800 leading-snug">
-                                Express Post is an upgrade. Free shipping covers regular tracked
-                                delivery; you pay the Express difference.
-                              </p>
-                            )}
+                          {getShippingUpgradeNote(option) && (
+                            <p className="text-xs text-amber-800 leading-snug">
+                              {getShippingUpgradeNote(option)}
+                            </p>
+                          )}
                           {!isClickAndCollect && option.deliveryTime && (
                             <div className="flex flex-wrap gap-3 text-[11px] text-gray-500">
                               <span>
@@ -1555,6 +1560,7 @@ export default function CheckoutPage() {
                     (option.minOrderAmount && subtotal < option.minOrderAmount) || 
                     (option.maxOrderAmount && subtotal > option.maxOrderAmount)
                   )
+                  const limitMessage = isDisabled ? paymentOrderLimitMessage(option, subtotal) : null
                   const isSelected = paymentMethod === option.type
                   const fee = getPaymentFee(option, subtotal)
                   
@@ -1608,9 +1614,9 @@ export default function CheckoutPage() {
                             </span>
                           </div>
                         )}
-                        {isDisabled && option.minOrderAmount && (
+                        {limitMessage && (
                           <p className="text-xs text-red-500 mt-1">
-                            Minimum order: ${option.minOrderAmount}
+                            {limitMessage}
                           </p>
                         )}
                       </div>
@@ -1821,7 +1827,7 @@ export default function CheckoutPage() {
                       </div>
                       {vipBenefit?.freeShipping && (
                         <div className="flex items-center gap-1 text-green-700">
-                          <span className="text-xs">✓ Free Shipping Included</span>
+                          <span className="text-xs">✓ Free Regular Tracked Shipping Included</span>
                         </div>
                       )}
                     </div>
@@ -2021,7 +2027,7 @@ export default function CheckoutPage() {
                 <div className="border-t-2 border-gray-300 pt-3 mt-3">
                   {(() => {
                     const subtotal = calculateSubtotal()
-                    let shipping = getShippingPrice(selectedShipping)
+                    const shipping = getShippingPrice(selectedShipping)
                     const selectedPaymentOption = paymentOptions.find(opt => opt.type === paymentMethod)
                     const paymentFee = selectedPaymentOption ? getPaymentFee(selectedPaymentOption, subtotal) : 0
 
@@ -2050,11 +2056,6 @@ export default function CheckoutPage() {
                           discount: `$${vipDiscount.toFixed(2)}`,
                           freeShipping: vipBenefit.freeShipping
                         })
-                        
-                        // VIP 무료배송이면 배송비 0 처리
-                        if (vipBenefit.freeShipping) {
-                          shipping = 0
-                        }
                       } else {
                         console.log(`ℹ️ ${gradeName} 등급 할인 없음 (총액 계산):`, {
                           gradeCode,
@@ -2125,7 +2126,7 @@ export default function CheckoutPage() {
                     <span className="text-lg font-semibold text-gray-900">{t('checkout.total')}</span>
                     {(() => {
                       const subtotal = calculateSubtotal()
-                      let shipping = getShippingPrice(selectedShipping)
+                      const shipping = getShippingPrice(selectedShipping)
                       const selectedPaymentOption = paymentOptions.find(opt => opt.type === paymentMethod)
                       const paymentFee = selectedPaymentOption ? getPaymentFee(selectedPaymentOption, subtotal) : 0
                       const cartItemsForDiscount = buildCartItemsForDiscount()
@@ -2133,9 +2134,6 @@ export default function CheckoutPage() {
                       if (vipMember && currentUser && currentUser.currentGrade !== undefined) {
                       const vipBenefit = getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, cartItemsForDiscount)
                         vipDiscount = vipBenefit?.discount || 0
-                        if (vipBenefit?.freeShipping) {
-                          shipping = 0
-                        }
                       }
                       const promoDiscount = appliedPromoCode ? appliedPromoCode.discount : 0
 

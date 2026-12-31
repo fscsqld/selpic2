@@ -6,7 +6,7 @@ import Link from 'next/link'
 import Header from '@/components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE, COMPANY_WEBSITE_URL } from '@/lib/companyLegal'
-import { createPolicyContentGetter, TERMS_TITLE_ALIASES } from '@/lib/policyPageContent'
+import { createPolicySectionGetter } from '@/lib/policyPageContent'
 import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 import {
   migrateLegacyTermsDispatchContentItems,
@@ -24,7 +24,7 @@ export default function TermsClient({
     pickStorefrontSectionContent(isStorefrontCmsLive(_hasHydrated, siteConfigRemoteSynced, Boolean(initialContent?.length)), getActiveContentBySection('terms'), initialContent)
   )
 
-  const getContent = createPolicyContentGetter(termsContent, TERMS_TITLE_ALIASES)
+  const getContent = createPolicySectionGetter(termsContent, 'terms')
 
   function splitReturnPolicyList(raw: string): string[] {
     const t = raw.trim()

@@ -5,6 +5,8 @@ import { Plus, Edit, Trash2, GripVertical, Eye, EyeOff, Play, Image as ImageIcon
 import { CategoryHeroSlide } from '@/lib/contentStore'
 import MediaUpload from '@/components/MediaUpload'
 import CharcoalLeftHeroCopy from '@/components/CharcoalLeftHeroCopy'
+import { applyMainSlideSetting } from '@/lib/categoryHeroSlideSettings'
+import { lastCmsItemDeleteBlockMessage } from '@/lib/cmsAdminGuards'
 
 interface CategoryHeroSlideManagerProps {
   categoryHeroSlides: CategoryHeroSlide[]
@@ -381,6 +383,12 @@ export default function CategoryHeroSlideManager({
                 
                 <button
                   onClick={() => {
+                    // Defaults come back only when no slide is left in any category.
+                    const blocked = lastCmsItemDeleteBlockMessage(categoryHeroSlides.length, 'category background slide')
+                    if (blocked) {
+                      showNotification('error', blocked)
+                      return
+                    }
                     if (confirm('Are you sure you want to delete this slide?')) {
                       onDeleteSlide(slide.id)
                       showNotification('success', 'Slide deleted successfully!')
@@ -691,13 +699,19 @@ export default function CategoryHeroSlideManager({
                   min="1"
                   max="10"
                   value={formData.speed ?? 5}
-                  onChange={(e) => setFormData(prev => ({ ...prev, speed: parseInt(e.target.value) }))}
+                  onChange={(e) => {
+                    const value = parseInt(e.target.value)
+                    setFormData(prev => applyMainSlideSetting(prev, 'speed', value))
+                  }}
                   className="w-full"
                 />
                 <div className="flex justify-between text-xs text-gray-500 mt-1">
                   <span>Slow</span>
                   <span>Fast</span>
                 </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  Sets the speed for all screen sizes. You can override it per screen size in responsive settings.
+                </p>
               </div>
 
               <div>
@@ -741,7 +755,7 @@ export default function CategoryHeroSlideManager({
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Opacity: {((formData.opacity ?? 1) * 100).toFixed(0)}% (Desktop Default)
+                  Opacity: {((formData.opacity ?? 1) * 100).toFixed(0)}% (All screen sizes)
                 </label>
                 <input
                   type="range"
@@ -749,7 +763,10 @@ export default function CategoryHeroSlideManager({
                   max="1"
                   step="0.1"
                   value={formData.opacity ?? 1}
-                  onChange={(e) => setFormData(prev => ({ ...prev, opacity: parseFloat(e.target.value) }))}
+                  onChange={(e) => {
+                    const value = parseFloat(e.target.value)
+                    setFormData(prev => applyMainSlideSetting(prev, 'opacity', value))
+                  }}
                   className="w-full"
                 />
                 <div className="flex justify-between text-xs text-gray-500 mt-1">
@@ -757,7 +774,7 @@ export default function CategoryHeroSlideManager({
                   <span>Opaque</span>
                 </div>
                 <p className="text-xs text-gray-500 mt-1">
-                  Desktop default. You can set different values per breakpoint in responsive settings.
+                  Sets the opacity for all screen sizes. You can override it per screen size in responsive settings.
                 </p>
               </div>
 

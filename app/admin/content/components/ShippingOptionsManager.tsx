@@ -4,6 +4,12 @@ import { useState } from 'react'
 import { Plus, Edit, Trash2, Truck, MapPin, Clock, Package, X, Eye, EyeOff } from 'lucide-react'
 import { useContentStore, ShippingOption, PickupLocation } from '@/lib/contentStore'
 import { MARKET_S_UNTRACKED_LETTER_OPTION_ID } from '@/lib/shipping/marketSLetterOption'
+import {
+  describeThresholdShippingRule,
+  FIXED_PICKUP_COPY_NOTE,
+  isAlwaysOnShippingOption,
+  MARKET_S_LETTER_ALWAYS_ON_NOTE,
+} from '@/lib/checkout/checkoutAdminGuards'
 import PickupLocationManager from './PickupLocationManager'
 
 export default function ShippingOptionsManager() {
@@ -128,6 +134,9 @@ export default function ShippingOptionsManager() {
                       onChange={(e) => updateFreeShippingSettings({ threshold: parseFloat(e.target.value) || 0 })}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     />
+                    {Number(freeShippingSettings.threshold) === 0 && (
+                      <p className="text-xs text-amber-800 mt-1">A threshold of $0 gives free shipping on every order.</p>
+                    )}
                   </div>
                   
                   <div>
@@ -247,6 +256,9 @@ export default function ShippingOptionsManager() {
                       {option.description && (
                         <p className="text-gray-700">{option.description}</p>
                       )}
+                      {isAlwaysOnShippingOption(option.id) && (
+                        <p className="text-xs text-amber-800">{MARKET_S_LETTER_ALWAYS_ON_NOTE}</p>
+                      )}
 
                       <div className="flex items-center gap-4 mt-2">
                         <span className={`text-xs ${option.tracking ? 'text-green-600' : 'text-gray-400'}`}>
@@ -279,12 +291,17 @@ export default function ShippingOptionsManager() {
                     </button>
                     <button
                       onClick={() => toggleShippingOptionActive(option.id)}
-                      className={`p-2 rounded-lg transition-colors ${
+                      disabled={option.isActive && isAlwaysOnShippingOption(option.id)}
+                      className={`p-2 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                         option.isActive
                           ? 'text-gray-600 hover:bg-gray-100'
                           : 'text-green-600 hover:bg-green-50'
                       }`}
-                      title={option.isActive ? 'Deactivate' : 'Activate'}
+                      title={
+                        option.isActive && isAlwaysOnShippingOption(option.id)
+                          ? MARKET_S_LETTER_ALWAYS_ON_NOTE
+                          : option.isActive ? 'Deactivate' : 'Activate'
+                      }
                     >
                       {option.isActive ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -359,7 +376,7 @@ function ShippingOptionModal({
     type: option?.type || 'delivery',
     pickupLocationId: option?.pickupLocationId || '',
     isDefault: option?.isDefault || false,
-    isActive: option?.isActive ?? true,
+    isActive: isAlwaysOnShippingOption(option?.id) ? true : option?.isActive ?? true,
     alwaysFree: option?.alwaysFree ?? false,
     freeShippingWhenThresholdMet: option?.freeShippingWhenThresholdMet ?? false,
     discountWhenThresholdMet: option?.discountWhenThresholdMet || 0
@@ -520,6 +537,7 @@ function ShippingOptionModal({
                     </option>
                   ))}
                 </select>
+                <p className="text-xs text-amber-800 mt-1">{FIXED_PICKUP_COPY_NOTE}</p>
                 {pickupLocations.length === 0 && (
                   <p className="text-sm text-orange-600 mt-1">
                     No pickup locations available. Please add a pickup location first.
@@ -569,38 +587,9 @@ function ShippingOptionModal({
               </label>
               
               {!formData.alwaysFree && (
-                <>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={formData.freeShippingWhenThresholdMet}
-                      onChange={(e) => setFormData(prev => ({ ...prev, freeShippingWhenThresholdMet: e.target.checked }))}
-                      className="rounded"
-                    />
-                    <span className="text-sm">Free when threshold is met</span>
-                  </label>
-                  
-                  {!formData.freeShippingWhenThresholdMet && (
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        Discount when threshold is met ($)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={formData.discountWhenThresholdMet}
-                        onChange={(e) => setFormData(prev => ({ ...prev, discountWhenThresholdMet: parseFloat(e.target.value) || 0 }))}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
-                        placeholder="e.g., 2.40"
-                      />
-                      <p className="text-xs text-gray-500 mt-1">
-                        When Free Shipping is enabled and the order meets the threshold, this
-                        option is charged $0. The discount amount is kept for older CMS data.
-                      </p>
-                    </div>
-                  )}
-                </>
+                <p className="text-xs text-gray-600">
+                  {describeThresholdShippingRule({ id: option?.id, name: formData.name })}
+                </p>
               )}
             </div>
           </div>
@@ -618,15 +607,22 @@ function ShippingOptionModal({
                 />
                 <span className="text-sm">Set as default shipping option</span>
               </label>
+              <p className="text-xs text-gray-500">
+                Only one option can be the default. Saving this replaces the current default.
+              </p>
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   checked={formData.isActive}
+                  disabled={isAlwaysOnShippingOption(option?.id)}
                   onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
                   className="rounded"
                 />
                 <span className="text-sm">Active</span>
               </label>
+              {isAlwaysOnShippingOption(option?.id) && (
+                <p className="text-xs text-amber-800">{MARKET_S_LETTER_ALWAYS_ON_NOTE}</p>
+              )}
             </div>
           </div>
 

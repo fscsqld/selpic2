@@ -17,6 +17,7 @@ import {
 import {
   chargedShippingContextForCart,
   computeChargedShippingPrice,
+  describeVipFreeShippingForCart,
 } from '@/lib/shipping/computeChargedShippingPrice'
 import { getGradeInfo } from '@/lib/vipGradeConfig'
 import { getStorefrontLineUnitPrice } from '@/lib/storefrontLinePrice'
@@ -335,8 +336,8 @@ export default function CartPage() {
     }
   }
   
-  // Same charged-price helper as server/checkout (threshold + always-free).
-  const shipping = estimatedShippingOption
+  // Same charged-price helper as server/checkout (threshold + always-free + VIP).
+  const finalShipping = estimatedShippingOption
     ? computeChargedShippingPrice(
         estimatedShippingOption,
         subtotal,
@@ -345,9 +346,7 @@ export default function CartPage() {
         chargedShippingContextForCart(shippingRequirement.requiresParcel, allShippingOptions)
       )
     : 0
-  
-  // VIP 무료 배송이면 배송비 0
-  const finalShipping = vipFreeShipping ? 0 : shipping
+
   const total = subtotal + finalShipping - vipDiscount
 
   const handleCheckout = () => {
@@ -897,7 +896,12 @@ export default function CartPage() {
                   </p>
                   {vipFreeShipping && (
                     <p className="mt-1 font-medium">
-                      Your eligible VIP free-shipping benefit will be applied automatically.
+                      {describeVipFreeShippingForCart({
+                        requiresParcel: shippingRequirement.requiresParcel,
+                        options: allShippingOptions,
+                        subtotal,
+                        freeShipping: freeShippingSettings,
+                      })}
                     </p>
                   )}
                 </div>

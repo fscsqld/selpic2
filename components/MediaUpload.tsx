@@ -36,7 +36,8 @@ export default function MediaUpload({
     usage === 'category-bg' ||
     usage === 'hero-banner' ||
     usage === 'subcategory-card' ||
-    usage === 'header-logo'
+    usage === 'header-logo' ||
+    usage === 'general-content'
 
   // type prop 변경 감지
   useEffect(() => {

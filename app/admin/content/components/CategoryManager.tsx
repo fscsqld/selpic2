@@ -5,7 +5,37 @@ import { Plus, Edit, Trash2, Eye, EyeOff, GripVertical, ArrowRight, Package } fr
 import { CategoryItem } from '@/lib/contentStore'
 import MediaUpload from '@/components/MediaUpload'
 import { useStore } from '@/lib/store'
-import { homepageCategoryCardEmoji, homepageCategoryCardTags, newParentCategoryChrome } from '@/lib/homepageCategoryCard'
+import {
+  countProductsForCategoryCard,
+  homepageCategoryCardEmoji,
+  homepageCategoryCardTags,
+  newParentCategoryChrome,
+  overriddenHomepageCategoryLink,
+} from '@/lib/homepageCategoryCard'
+import { lastCmsItemDeleteBlockMessage } from '@/lib/cmsAdminGuards'
+
+function CategoryLinkHint({ title, linkUrl }: { title: string; linkUrl: string }) {
+  const fixed = overriddenHomepageCategoryLink(title, linkUrl)
+  if (!fixed) return null
+  return (
+    <p className="text-xs text-amber-700 mt-1">
+      {title === 'Market S' || title === 'Stickers'
+        ? `Cards titled "${title}" always open ${fixed} on the homepage. This link is ignored.`
+        : `/products does not exist, so the homepage opens ${fixed} instead.`}
+    </p>
+  )
+}
+
+function CategoryGradientHint({ title }: { title: string }) {
+  if (title !== 'SELPIC N') return null
+  return (
+    <p className="text-xs text-amber-700 mt-1">
+      The SELPIC N card ignores the gradient. Without an image it shows a default community photo.
+    </p>
+  )
+}
+
+const CATEGORY_TITLE_HINT = 'If left empty, the homepage card shows "Untitled Category".'
 
 interface CategoryManagerProps {
   categoryItems: CategoryItem[]
@@ -91,47 +121,7 @@ export default function CategoryManager({
 
   // 카테고리별 상품 개수 계산 함수
   const getProductCountForCategory = useCallback((category: CategoryItem) => {
-    const normalize = (value: string | undefined) => (value || '').toLowerCase().replace(/[\s-]/g, '')
-    const normalizedTitle = normalize(category.title)
-    const normalizedLinkUrl = normalize(category.linkUrl)
-
-    // linkUrl / title 기반 매칭 (Name Stickers, Stickers, /stickers 등)
-    if (
-      normalizedLinkUrl.includes('stickers') ||
-      normalizedTitle.includes('sticker') ||
-      normalizedTitle.includes('namesticker')
-    ) {
-      return productCounts.stickers
-    }
-
-    if (normalizedLinkUrl.includes('stamp') || normalizedTitle.includes('stamp')) {
-      return productCounts.stamps
-    }
-
-    if (normalizedLinkUrl.includes('phone') || normalizedTitle.includes('phone')) {
-      return productCounts.phoneCases
-    }
-
-    if (
-      normalizedLinkUrl.includes('hotgoods') ||
-      normalizedLinkUrl.includes('hot-goods') ||
-      normalizedTitle.includes('markets') ||
-      normalizedTitle.includes('hotgoods') ||
-      normalizedTitle.includes('market')
-    ) {
-      return productCounts.marketS
-    }
-
-    if (normalizedLinkUrl.includes('bundle') || normalizedTitle.includes('bundle')) {
-      return productCounts.bundles
-    }
-
-    // title 기반 매칭
-    if (normalizedTitle && productCounts.byCategory[normalizedTitle] !== undefined) {
-      return productCounts.byCategory[normalizedTitle]
-    }
-
-    return 0
+    return countProductsForCategoryCard(category, productCounts)
   }, [productCounts])
 
   // 새 카테고리 추가 폼 상태
@@ -229,6 +219,11 @@ export default function CategoryManager({
   }
 
   const handleDeleteCategory = (id: string) => {
+    const blocked = lastCmsItemDeleteBlockMessage(categoryItems.length, 'category')
+    if (blocked) {
+      showNotification('error', blocked)
+      return
+    }
     if (confirm('Are you sure you want to delete this category?')) {
       onDeleteCategory(id)
       showNotification('success', 'Category has been deleted.')
@@ -301,6 +296,7 @@ export default function CategoryManager({
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="Category title"
               />
+              <p className="text-xs text-gray-500 mt-1">{CATEGORY_TITLE_HINT}</p>
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
@@ -338,6 +334,7 @@ export default function CategoryManager({
                   ))}
                 </select>
               </div>
+              <CategoryGradientHint title={newCategory.title} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -368,6 +365,7 @@ export default function CategoryManager({
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="/stickers"
               />
+              <CategoryLinkHint title={newCategory.title} linkUrl={newCategory.linkUrl} />
             </div>
           </div>
           <div className="flex justify-end gap-2 mt-4">
@@ -532,6 +530,7 @@ export default function CategoryManager({
                   onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                <p className="text-xs text-gray-500 mt-1">{CATEGORY_TITLE_HINT}</p>
               </div>
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
@@ -568,6 +567,7 @@ export default function CategoryManager({
                     ))}
                   </select>
                 </div>
+                <CategoryGradientHint title={editForm.title} />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -597,6 +597,7 @@ export default function CategoryManager({
                   onChange={(e) => setEditForm({ ...editForm, linkUrl: e.target.value })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                <CategoryLinkHint title={editForm.title} linkUrl={editForm.linkUrl} />
               </div>
               <div className="md:col-span-2">
                 <label className="flex items-center">
