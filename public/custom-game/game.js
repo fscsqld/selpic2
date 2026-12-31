@@ -8,7 +8,7 @@ const CELL_SIZE = 26; // 블록 크기
 const FALL_INTERVAL_BASE = 700; // ms
 
 // Level System Configuration
-const MAX_LEVEL = 5;
+const MAX_LEVEL = 3;
 
 // 레벨별 배경 음악 (각 레벨별로 다른 MP3 파일 지정)
 // 현재 사용 가능한 음악 파일:
@@ -35,36 +35,47 @@ function shuffleLevelMusicSources() {
   }
 }
 
-// 레벨 완료 조건: 모든 레벨에서 10회 폭발로 고정
-// 3개 블록 매칭 = 1회 폭발, 10회 폭발 = 레벨 완료
-const EXPLOSIONS_TARGET_PER_LEVEL = 10; // 모든 레벨에서 10회 폭발로 고정
+// 레벨 완료 조건: 모든 레벨에서 6회 폭발
+// 3개 블록 매칭 = 1회 폭발, 6회 폭발 = 레벨 완료
+const EXPLOSIONS_TARGET_PER_LEVEL = 6;
 const BLOCKS_PER_EXPLOSION = 3; // 1회 폭발에 필요한 블록 수
+const GAME_REWARD_PENDING_LOGIN_KEY = 'selpic-game-reward-pending-login';
 
 const LEVEL_MISSIONS = [
   { level: 1, name: 'Beginner', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 700, 
     bgTheme: { baseHue: 200, saturation: 70, lightness: 8, name: 'Ocean Blue' } },
-  { level: 2, name: 'Easy', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 650,
+  { level: 2, name: 'Easy', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 620,
     bgTheme: { baseHue: 140, saturation: 65, lightness: 10, name: 'Forest Green' } },
-  { level: 3, name: 'Normal', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 600,
-    bgTheme: { baseHue: 280, saturation: 75, lightness: 9, name: 'Purple Dream' } },
-  { level: 4, name: 'Hard', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 450,
-    bgTheme: { baseHue: 0, saturation: 80, lightness: 7, name: 'Crimson Night' } },
-  { level: 5, name: 'Expert / Master', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 400,
-    bgTheme: { baseHue: 40, saturation: 85, lightness: 6, name: 'Golden Eclipse' } }
+  { level: 3, name: 'Normal', explosionsTarget: EXPLOSIONS_TARGET_PER_LEVEL, fallInterval: 540,
+    bgTheme: { baseHue: 280, saturation: 75, lightness: 9, name: 'Purple Dream' } }
 ];
 
-// Spawn chances
-const ENGLISH_SPAWN_CHANCE = 0.25; // 사용자 설정 기반 블록 비율 감소
-const KOREAN_SPAWN_CHANCE = 0.15;
-const SELPIC_SPAWN_CHANCE = 0.10;
-const RANDOM_BLOCK_CHANCE = 0.50; // 랜덤 블록 추가 (매칭 불가)
+function obstacleChanceForLevel(currentLevel) {
+  if (currentLevel <= 1) return 0.15;
+  if (currentLevel === 2) return 0.20;
+  return 0.25;
+}
 
-// 다양한 색상 팔레트
+function getSpawnWeights() {
+  const obstacle = obstacleChanceForLevel(level);
+  const selpic = 0.10;
+  const english = Math.max(0, 1 - obstacle - selpic);
+  return { english, selpic, obstacle };
+}
+
+// Stable type colors so matching tiles read as one set.
 const COLOR_PALETTE = {
-  english: ['#38bdf8', '#3b82f6', '#60a5fa', '#2563eb', '#1d4ed8', '#0ea5e9', '#0284c7'],
-  korean: ['#f97316', '#fb923c', '#f59e0b', '#ea580c', '#dc2626', '#ef4444', '#f87171'],
-  selpic: ['#a855f7', '#0ea5e9', '#22c55e', '#eab308', '#ec4899', '#8b5cf6', '#06b6d4'],
-  random: ['#fbbf24', '#f59e0b', '#eab308', '#facc15', '#fde047', '#fef08a', '#fef9c3', '#fefce8']
+  english: ['#3b82f6'],
+  korean: ['#f97316'],
+  selpic: ['#7c3aed'],
+  random: ['#64748b']
+};
+
+const BLOCK_TILE = {
+  english: { fill: '#3b82f6', text: '#ffffff' },
+  korean: { fill: '#f97316', text: '#ffffff' },
+  selpic: { fill: '#7c3aed', text: '#ffffff' },
+  obstacle: { fill: '#475569', text: '#e2e8f0' }
 };
 
 // 랜덤 블록 텍스트 (다양한 기호 및 문자)
@@ -76,7 +87,7 @@ const SELPIC_BLOCK_TYPES = [
     name: 'SELPIC',
     displayName: 'SP',
     color: '#a855f7', // 보라색
-    colors: ['#a855f8', '#9333ea', '#7c3aed', '#6d28d9', '#5b21b6'],
+    colors: ['#7c3aed'],
     icon: '✨',
     pattern: 'shimmer' // 반짝이는 효과
   }
@@ -86,6 +97,7 @@ const SELPIC_BLOCK_TYPES = [
 let canvas, ctx;
 let grid;
 let currentBlock = null;
+let nextBlockSpec = null;
 let lastFallTime = 0;
 let isGameOver = false;
 let isPaused = false;
@@ -154,8 +166,10 @@ let backgroundHueDirection = 1;
 let currentLevelTheme = null; // 현재 레벨의 배경 테마
 
 let englishNameSet = [];
-let koreanNameSet = [];
-let collectedKoreanChars = {};
+let nameLetterSet = [];
+let collectedNameLetters = {};
+let nameClearBonusUsedThisLevel = false;
+const NAME_CLEAR_BONUS_MIN_UNIQUE_LETTERS = 2;
 
 // Input queue: 한 번 키를 누를 때마다 한 칸씩만 이동
 const inputQueue = [];
@@ -195,9 +209,8 @@ function parseUrlConfig() {
     if (en !== null) {
       userNameEnglish = decodeURIComponent(en).trim() || '';
     }
-    if (ko !== null) {
-      userNameKorean = decodeURIComponent(ko).trim() || '';
-    }
+    // Korean name input is no longer used by Name Match.
+    userNameKorean = '';
     if (mat !== null) {
       userMaterial = decodeURIComponent(mat).trim() || 'SELPIC';
     }
@@ -211,70 +224,81 @@ function parseUrlConfig() {
   }
 }
 
-function initNameSets() {
-  englishNameSet = userNameEnglish
+function lettersFromEnglishName(name) {
+  const letters = String(name || '')
     .toUpperCase()
-    .split(/\s+/)
+    .replace(/[^A-Z]/g, '')
+    .split('')
     .filter(Boolean);
+  return letters.length > 0 ? letters : ['S', 'E', 'L', 'P', 'I', 'C'];
+}
 
-  if (userNameKorean && userNameKorean.trim().length > 0) {
-    // 한글 이름을 단어 단위로 분리 (쉼표, 공백 기준)
-    const trimmed = userNameKorean.trim();
-    // 쉼표나 공백으로 분리하고, 각 단어를 블록으로 사용
-    const words = trimmed.split(/[,\s]+/).filter(word => word.length > 0);
-    koreanNameSet = words.length > 0 ? words : Array.from(trimmed);
-  } else {
-    koreanNameSet = ['셀픽', '가자'];
-  }
-
-  collectedKoreanChars = {};
-  koreanNameSet.forEach((ch) => {
-    collectedKoreanChars[ch] = false;
+function uniqueLettersFromEnglishName(name) {
+  const seen = {};
+  const unique = [];
+  lettersFromEnglishName(name).forEach((letter) => {
+    if (seen[letter]) return;
+    seen[letter] = true;
+    unique.push(letter);
   });
+  return unique;
+}
 
+function resetNameLetterCollection() {
+  collectedNameLetters = {};
+  nameLetterSet.forEach((ch) => {
+    collectedNameLetters[ch] = false;
+  });
+  nameClearBonusUsedThisLevel = false;
+  updateNameLetterProgressUI();
+}
+
+function initNameSets() {
+  englishNameSet = lettersFromEnglishName(userNameEnglish);
+  nameLetterSet = uniqueLettersFromEnglishName(userNameEnglish);
+  resetNameLetterCollection();
   updateSettingsUI();
-  updateKoreanCollectionUI();
 }
 
 function updateSettingsUI() {
   const enEl = document.getElementById('settingEnglishName');
-  const koEl = document.getElementById('settingKoreanName');
+  const lettersEl = document.getElementById('settingNameLetters');
   const matEl = document.getElementById('settingMaterial');
-  if (enEl) enEl.textContent = userNameEnglish || '-';
-  if (koEl) koEl.textContent = userNameKorean || '—';
+  if (enEl) enEl.textContent = userNameEnglish || 'SELPIC';
+  if (lettersEl) {
+    lettersEl.textContent = nameLetterSet.length ? nameLetterSet.join(' ') : '—';
+  }
   if (matEl) matEl.textContent = userMaterial || 'Standard';
 }
 
-function updateKoreanCollectionUI() {
-  const container = document.getElementById('koreanCollection');
-  if (!container) return;
-  container.innerHTML = '';
-  
-  if (koreanNameSet.length === 0) {
-    const emptyItem = document.createElement('div');
-    emptyItem.className = 'score-board-item';
-    emptyItem.innerHTML = '<div class="score-board-label">No characters</div><div class="score-board-value">—</div>';
-    container.appendChild(emptyItem);
-    return;
-  }
-  
-  koreanNameSet.forEach((ch) => {
-    const isCollected = collectedKoreanChars[ch];
-    const item = document.createElement('div');
-    item.className = 'score-board-item' + (isCollected ? ' collected' : '');
-    
-    const label = document.createElement('div');
-    label.className = 'score-board-label';
-    label.textContent = ch;
-    
-    const value = document.createElement('div');
-    value.className = isCollected ? 'score-board-value' : 'score-board-value not-collected';
-    value.textContent = isCollected ? '✓' : '—';
-    
-    item.appendChild(label);
-    item.appendChild(value);
-    container.appendChild(item);
+function updateNameLetterProgressUI() {
+  const containers = [
+    document.getElementById('nameLetterProgress'),
+    document.getElementById('settingNameLetters')
+  ];
+  containers.forEach((container) => {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!nameLetterSet.length) {
+      container.textContent = '—';
+      return;
+    }
+    nameLetterSet.forEach((ch) => {
+      const chip = document.createElement('span');
+      chip.className = 'name-letter-chip' + (collectedNameLetters[ch] ? ' collected' : '');
+      chip.textContent = collectedNameLetters[ch] ? ch + '✓' : ch;
+      container.appendChild(chip);
+    });
   });
+}
+
+function recordClearedNameLetter(block) {
+  if (!block || block.isSelpicBlock || block.isRandomBlock) return;
+  const ch = String(block.content || '').toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(collectedNameLetters, ch)) return;
+  if (collectedNameLetters[ch]) return;
+  collectedNameLetters[ch] = true;
+  updateNameLetterProgressUI();
 }
 
 function initGrid() {
@@ -320,19 +344,17 @@ function randomChoice(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function spawnNewBlock() {
+function createBlockSpec() {
+  const weights = getSpawnWeights();
   const r = Math.random();
   let type = 'english';
-  
-  // 블록 타입 결정 (사용자 설정 기반 + 랜덤 블록)
-  if (r < ENGLISH_SPAWN_CHANCE) {
+
+  if (r < weights.english) {
     type = 'english';
-  } else if (r < ENGLISH_SPAWN_CHANCE + KOREAN_SPAWN_CHANCE) {
-    type = 'korean';
-  } else if (r < ENGLISH_SPAWN_CHANCE + KOREAN_SPAWN_CHANCE + SELPIC_SPAWN_CHANCE) {
+  } else if (r < weights.english + weights.selpic) {
     type = 'selpic';
   } else {
-    type = 'random'; // 랜덤 블록 (매칭 불가)
+    type = 'random';
   }
 
   let content = '';
@@ -340,27 +362,51 @@ function spawnNewBlock() {
   let color = '';
 
   if (type === 'english') {
-    // 사용자 설정 기반 영어 블록 (매칭 가능)
-    content = englishNameSet.length > 0 ? randomChoice(englishNameSet) : 'NAME';
-    color = getRandomColorForType('english');
-  } else if (type === 'korean') {
-    // 사용자 설정 기반 한국어 블록 (매칭 가능)
-    content = koreanNameSet.length > 0 ? randomChoice(koreanNameSet) : 'ㅎ';
-    options.isKoreanCollectionBlock = true;
-    color = getRandomColorForType('korean');
+    content = randomChoice(englishNameSet.length > 0 ? englishNameSet : ['S']);
+    color = BLOCK_TILE.english.fill;
   } else if (type === 'selpic') {
-    // SELPIC 블록 생성
     const selpicType = randomChoice(SELPIC_BLOCK_TYPES);
     content = selpicType.displayName;
     options.isSelpicBlock = true;
-    options.selpicType = selpicType; // SELPIC 타입 정보 저장
-    color = randomChoice(selpicType.colors);
+    options.selpicType = selpicType;
+    color = BLOCK_TILE.selpic.fill;
   } else {
-    // 랜덤 블록 (매칭 불가, 장애물 역할)
     content = randomChoice(RANDOM_BLOCK_TEXTS);
     options.isRandomBlock = true;
-    color = getRandomColorForType('random');
+    color = BLOCK_TILE.obstacle.fill;
   }
+
+  return { content, color, options };
+}
+
+function updateNextBlockPreview() {
+  const preview = document.getElementById('nextBlockValue');
+  if (!preview) return;
+  if (!nextBlockSpec) {
+    preview.textContent = '—';
+    preview.style.background = 'transparent';
+    return;
+  }
+  preview.textContent = nextBlockSpec.options.isSelpicBlock
+    ? 'SP'
+    : String(nextBlockSpec.content || '').slice(0, 2);
+  preview.style.background = nextBlockSpec.color || '#3b82f6';
+}
+
+function spawnNewBlock() {
+  // Level complete / game over must not drop a new tile onto the board.
+  // Continue / retry / reset clear those flags before calling spawn.
+  if (levelCompleted || isGameOver) return;
+  if (!nextBlockSpec) {
+    nextBlockSpec = createBlockSpec();
+  }
+  const spec = nextBlockSpec;
+  nextBlockSpec = createBlockSpec();
+  updateNextBlockPreview();
+
+  const content = spec.content;
+  const options = spec.options || {};
+  const color = spec.color;
 
   const x = Math.floor(COLS / 2);
   const y = 0;
@@ -438,7 +484,7 @@ function triggerGameOver() {
     }
     
     if (gameOverValue) {
-      gameOverValue.textContent = 'Blocks reached the top row. Click Play Again to restart.';
+      gameOverValue.textContent = 'Blocks reached the top row. Play Again retries this level.';
       gameOverValue.style.color = '#fca5a5';
       gameOverValue.style.fontSize = '12px';
       gameOverValue.style.textAlign = 'left';
@@ -446,6 +492,39 @@ function triggerGameOver() {
   }
   
   setStatusMessage('GAME OVER - Blocks reached the top row. Click Play Again to restart.');
+}
+
+function applyStartScreenNames() {
+  const enInput = document.getElementById('startEnglishName');
+  if (enInput) {
+    userNameEnglish = enInput.value.trim();
+  }
+  userNameKorean = '';
+}
+
+function retryCurrentLevel() {
+  isGameOver = false;
+  isPaused = false;
+  isGameStarted = true;
+  levelCompleted = false;
+  explosionsMatched = levelStartExplosionsMatched;
+  currentBlock = null;
+  nextBlockSpec = null;
+  particles = [];
+  screenShake = { x: 0, y: 0, intensity: 0 };
+  lastFallTime = 0;
+  inputQueue.length = 0;
+  initGrid();
+  initNameSets();
+
+  const panel = document.getElementById('gameOverPanel');
+  if (panel) panel.classList.add('hidden');
+
+  const mission = getCurrentLevelMission();
+  setStatusMessage(`Level ${level}: ${mission.name} - Try this level again`);
+  spawnNewBlock();
+  updatePauseButton();
+  updateHud();
 }
 
 function resetGame() {
@@ -468,8 +547,8 @@ function resetGame() {
   particles = []; // 파티클 초기화
   screenShake = { x: 0, y: 0, intensity: 0 }; // 화면 흔들림 초기화
   
-  // URL 파라미터 다시 읽기 (게임 재시작 시 최신 이름 반영)
   parseUrlConfig();
+  applyStartScreenNames();
   initGrid();
   initNameSets();
   initBackgroundStars(); // 별 재생성
@@ -481,9 +560,9 @@ function resetGame() {
     backgroundHue = mission.bgTheme.baseHue;
   }
 
-  // 레벨 1용 배경 음악 설정 (게임 시작 시 강제 자동 재생)
+  // Music stays off unless the player turns it on.
   if (typeof setLevelMusicForLevel === 'function') {
-    setLevelMusicForLevel(level, true); // forceAutoPlay = true로 게임 시작 시 자동 재생
+    setLevelMusicForLevel(level, false);
   }
   
   const panel = document.getElementById('gameOverPanel');
@@ -495,20 +574,27 @@ function resetGame() {
   
   // 레벨 1 미션 안내
   setStatusMessage(`Level ${level}: ${mission.name} - Complete ${EXPLOSIONS_TARGET_PER_LEVEL} explosions to advance`);
+  nextBlockSpec = null;
   spawnNewBlock();
   updatePauseButton();
   
-  // 음악은 setLevelMusicForLevel에서 자동으로 재생됨 (forceAutoPlay=true)
-  
-  requestAnimationFrame((ts) => {
-    lastTimestamp = ts;
-    requestAnimationFrame(gameLoop);
-  });
+  lastTimestamp = performance.now();
   updateHud();
+}
+
+function isLevelCompleteModalOpen() {
+  const modal = document.getElementById('levelCompleteModal');
+  return Boolean(modal && !modal.classList.contains('hidden'));
+}
+
+function setLevelCompleteUi(open) {
+  document.body.classList.toggle('level-complete-open', Boolean(open));
 }
 
 function togglePause() {
   if (isGameOver) return;
+  // Level-complete modal owns Continue / Close. Pause must not resume the same board.
+  if (levelCompleted || isLevelCompleteModalOpen()) return;
   
   isPaused = !isPaused;
   updatePauseButton();
@@ -570,10 +656,6 @@ function updateHud() {
     // 영어 이름이 있으면 사용 (Custom Design Studio의 Sticker Text 첫 줄)
     if (userNameEnglish && userNameEnglish.trim()) {
       playerName = userNameEnglish.trim();
-    } 
-    // 영어 이름이 없고 한글 이름이 있으면 한글 이름 사용
-    else if (userNameKorean && userNameKorean.trim()) {
-      playerName = userNameKorean.trim();
     }
     
     sidebarPlayerEl.textContent = playerName;
@@ -595,6 +677,7 @@ function updateHud() {
   
   // 레벨 미션 진행률 업데이트
   updateLevelProgress();
+  updateNameLetterProgressUI();
 }
 
 function getCurrentLevelMission() {
@@ -641,14 +724,34 @@ function completeLevel() {
   updatePauseButton();
   
   if (level >= MAX_LEVEL) {
-    // 최종 레벨 완료 - Promo Code 생성
-    const promoCode = generatePromoCode();
-    showLevelCompleteScreen(true, promoCode);
-    setStatusMessage(`🎉 Final Level Complete! Promo Code: ${promoCode}`);
+    if (!userId || userId === 'guest') {
+      try {
+        localStorage.setItem(GAME_REWARD_PENDING_LOGIN_KEY, JSON.stringify({
+          at: Date.now(),
+          score: score,
+          level: level
+        }));
+      } catch (e) {
+        console.warn('Failed to save pending reward login:', e);
+      }
+      showLevelCompleteScreen(true, null, true);
+      setStatusMessage('Mission complete. Sign in to receive your promo code.');
+    } else {
+      setStatusMessage('Mission complete. Loading your promo code...');
+      resolveAccountPromoCode().then((promoCode) => {
+        const issued = promoCode || generatePromoCode();
+        showLevelCompleteScreen(true, issued, false);
+        setStatusMessage(`Mission complete. Promo Code: ${issued}`);
+      }).catch(() => {
+        const promoCode = generatePromoCode();
+        showLevelCompleteScreen(true, promoCode, false);
+        setStatusMessage(`Mission complete. Promo Code: ${promoCode}`);
+      });
+    }
   } else {
     // 다음 레벨로 진행
     showLevelCompleteScreen(false);
-    setStatusMessage(`Level ${level} Complete! Moving to Level ${level + 1}...`);
+    setStatusMessage(`Level ${level} Complete! Tap Continue to Next Level.`);
   }
 }
 
@@ -886,7 +989,8 @@ function proceedToNextLevel() {
   
   // 레벨 변경 전 음악 재생 상태 확인 (음악 정지 전에 확인해야 함)
   const audio = document.getElementById('bgm');
-  const wasMusicPlayingBeforeLevelChange = (audio && audio.readyState >= 2 && !audio.paused) || isPlaying;
+  // `isPlaying` lives inside setupMusicControls(); reading it here throws and blocks the next level.
+  const wasMusicPlayingBeforeLevelChange = Boolean(audio && audio.readyState >= 2 && !audio.paused);
   
   // 다음 레벨로 진행
   const previousLevel = level;
@@ -915,9 +1019,10 @@ function proceedToNextLevel() {
     setLevelMusicForLevel(level, wasMusicPlayingBeforeLevelChange);
   }
   
-  // 게임을 처음부터 시작하도록 완전히 초기화
-  initGrid(); // 그리드 완전히 초기화
-  currentBlock = null; // 현재 블록 초기화 (중요!)
+  initGrid();
+  resetNameLetterCollection();
+  currentBlock = null;
+  nextBlockSpec = null;
   particles = []; // 파티클 초기화
   screenShake = { x: 0, y: 0, intensity: 0 }; // 화면 흔들림 초기화
   lastFallTime = 0; // 낙하 타이머 리셋
@@ -969,7 +1074,7 @@ function proceedToNextLevel() {
   setStatusMessage(`Level ${level}: ${nextMission.name} - Complete ${EXPLOSIONS_TARGET_PER_LEVEL} explosions to advance`);
 }
 
-function showLevelCompleteScreen(isFinalLevel, promoCode = null) {
+function showLevelCompleteScreen(isFinalLevel, promoCode = null, needsLogin = false) {
   const modal = document.getElementById('levelCompleteModal');
   const title = document.getElementById('levelCompleteTitle');
   const message = document.getElementById('levelCompleteMessage');
@@ -979,11 +1084,43 @@ function showLevelCompleteScreen(isFinalLevel, promoCode = null) {
   
   if (!modal) return;
   
-  if (isFinalLevel && promoCode) {
-    // 최종 레벨 완료
+  const loginPrompt = document.getElementById('promoLoginPrompt');
+  const codeDisplay = document.getElementById('promoCodeDisplay');
+  const codeHint = document.querySelector('.promo-code-hint');
+  const codeLinks = document.querySelector('.promo-code-link-section');
+  const promoTitle = document.getElementById('promoCodeTitle');
+  const promoDescription = document.getElementById('promoCodeDescription');
+  const promoTerms = document.querySelector('.promo-code-terms');
+
+  if (isFinalLevel && needsLogin) {
+    if (title) title.textContent = 'Mission Complete!';
+    if (message) message.textContent = 'Sign in or create an account to receive your promo code.';
+    if (promoCodeSection) promoCodeSection.classList.remove('hidden');
+    if (loginPrompt) loginPrompt.classList.remove('hidden');
+    if (codeDisplay) codeDisplay.classList.add('hidden');
+    if (codeHint) codeHint.classList.add('hidden');
+    if (codeLinks) codeLinks.classList.add('hidden');
+    if (promoTitle) promoTitle.classList.add('hidden');
+    if (promoDescription) promoDescription.classList.add('hidden');
+    if (promoTerms) promoTerms.classList.add('hidden');
+    if (continueButton) {
+      continueButton.textContent = 'Close';
+      continueButton.onclick = () => {
+        modal.classList.add('hidden');
+        setLevelCompleteUi(false);
+      };
+    }
+  } else if (isFinalLevel && promoCode) {
     if (title) title.textContent = '🎉 All Levels Complete! 🎉';
     if (message) message.textContent = `Congratulations! You've completed all ${MAX_LEVEL} levels!`;
     if (promoCodeSection) promoCodeSection.classList.remove('hidden');
+    if (loginPrompt) loginPrompt.classList.add('hidden');
+    if (codeDisplay) codeDisplay.classList.remove('hidden');
+    if (codeHint) codeHint.classList.remove('hidden');
+    if (codeLinks) codeLinks.classList.remove('hidden');
+    if (promoTitle) promoTitle.classList.remove('hidden');
+    if (promoDescription) promoDescription.classList.remove('hidden');
+    if (promoTerms) promoTerms.classList.remove('hidden');
     if (promoCodeInput) promoCodeInput.value = promoCode;
     
     // Promo Code 복사 기능
@@ -1005,11 +1142,13 @@ function showLevelCompleteScreen(isFinalLevel, promoCode = null) {
       continueButton.textContent = 'Close';
       continueButton.onclick = () => {
         modal.classList.add('hidden');
+        setLevelCompleteUi(false);
         // 게임 오버 상태로 전환 (최종 레벨 완료)
         triggerGameOver();
       };
     }
   } else {
+    if (promoCodeSection) promoCodeSection.classList.add('hidden');
     // 중간 레벨 완료
     if (title) title.textContent = `Level ${level} Complete!`;
     if (message) {
@@ -1023,16 +1162,77 @@ function showLevelCompleteScreen(isFinalLevel, promoCode = null) {
     if (continueButton) {
       continueButton.textContent = 'Continue to Next Level';
       continueButton.onclick = () => {
-        modal.classList.add('hidden');
-        proceedToNextLevel();
+        try {
+          proceedToNextLevel();
+          modal.classList.add('hidden');
+          setLevelCompleteUi(false);
+        } catch (err) {
+          console.error('Failed to continue to next level:', err);
+          modal.classList.remove('hidden');
+          setLevelCompleteUi(true);
+          setStatusMessage('Could not start the next level. Please tap Continue to Next Level again.');
+        }
       };
     }
   }
   
   modal.classList.remove('hidden');
+  setLevelCompleteUi(true);
+}
+
+function saveLoggedInPromoEntry(code, meta) {
+  if (!userId || userId === 'guest' || !code) return;
+  const userKey = `selpic-game-completed-${userId}`;
+  let entries = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(userKey) || '[]');
+    entries = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    entries = [];
+  }
+  const existing = entries.find((entry) => entry && entry.source === 'game_level_5' && entry.code);
+  if (existing && existing.code === code) return;
+  const next = entries.filter((entry) => !(entry && entry.source === 'game_level_5'));
+  next.push({
+    code: code,
+    date: (meta && meta.date) || new Date().toISOString(),
+    score: meta && typeof meta.score === 'number' ? meta.score : score,
+    level: meta && typeof meta.level === 'number' ? meta.level : level,
+    source: 'game_level_5'
+  });
+  localStorage.setItem(userKey, JSON.stringify(next));
+  localStorage.setItem('selpic-game-promo-pending', JSON.stringify({
+    code: code,
+    source: 'game_level_5',
+    level: level,
+    score: score,
+    timestamp: new Date().toISOString()
+  }));
+}
+
+async function resolveAccountPromoCode() {
+  try {
+    const res = await fetch('/api/game/promo-wallet', { credentials: 'same-origin' });
+    if (res.ok) {
+      const data = await res.json();
+      const walletCode = Array.isArray(data && data.codes)
+        ? data.codes.find((entry) => entry && entry.source === 'game_level_5' && entry.code)
+        : null;
+      if (walletCode && walletCode.code) {
+        saveLoggedInPromoEntry(String(walletCode.code).toUpperCase(), walletCode);
+        return String(walletCode.code).toUpperCase();
+      }
+    }
+  } catch (e) {
+    console.warn('Failed to load account promo wallet:', e);
+  }
+  return generatePromoCode();
 }
 
 function generatePromoCode() {
+  if (!userId || userId === 'guest') {
+    return '';
+  }
   const guestKey = 'selpic-game-completed-guest';
   const userKey = userId && userId !== 'guest' ? `selpic-game-completed-${userId}` : guestKey;
 
@@ -1104,7 +1304,11 @@ function generatePromoCode() {
 
   // 2) 기존 코드가 없다면 새 코드 생성
   // 고유한 Promo Code 생성: SELPIC-GAME-XXXXXX
-  const randomCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+  let randomCode = '';
+  while (randomCode.length < 6) {
+    randomCode += Math.random().toString(36).substring(2).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  }
+  randomCode = randomCode.slice(0, 6);
   const promoCode = `SELPIC-GAME-${randomCode}`;
   
   // localStorage에 저장 (나중에 확인 가능) - 사용자별로 분리된 키 사용
@@ -1177,13 +1381,13 @@ function settleCurrentBlock() {
   
   grid[y][x] = currentBlock;
 
-  if (currentBlock.isKoreanCollectionBlock) {
-    checkKoreanNameCollection(currentBlock);
-  }
+  resolveBoardMatches();
 
-  const matches = findMatches();
-  if (matches.length > 0) {
-    clearMatches(matches);
+  // The 6th explosion or name-clear bonus can finish the level during resolve.
+  // Spawning here can occupy the top cell and fire GAME OVER on top of the complete modal.
+  if (levelCompleted || isGameOver || isLevelCompleteModalOpen()) {
+    currentBlock = null;
+    return;
   }
 
   spawnNewBlock();
@@ -1230,6 +1434,17 @@ function handleInput() {
   if (moved && Math.random() < 0.3) {
     playMoveSound();
   }
+}
+
+function resolveBoardMatches() {
+  let safety = 0;
+  while (safety < 24) {
+    safety += 1;
+    const matches = findMatches();
+    if (!matches.length) break;
+    clearMatches(matches);
+  }
+  tryNameClearBonus();
 }
 
 function findMatches() {
@@ -1290,12 +1505,14 @@ function findMatches() {
             visited[cy][cx] = true;
           });
           
-          // 가로 매치 (dx=1, dy=0)인 경우 행 전체 클리어
-          if (dx === 1 && dy === 0) {
+          const isSelpicGroup = collection.every(({ x: cx, y: cy }) => {
+            const matched = grid[cy][cx];
+            return Boolean(matched && matched.isSelpicBlock);
+          });
+          // Only SELPIC triples clear a full row or column.
+          if (isSelpicGroup && dx === 1 && dy === 0) {
             rowsToClear.add(y);
-          }
-          // 세로 매치 (dx=0, dy=1)인 경우 열 전체 클리어
-          else if (dx === 0 && dy === 1) {
+          } else if (isSelpicGroup && dx === 0 && dy === 1) {
             colsToClear.add(x);
           }
           
@@ -1382,6 +1599,7 @@ function clearMatches(matchGroups) {
           const block = grid[y][x];
           if (block) {
             blocksCleared++;
+            recordClearedNameLetter(block);
             // 폭발 파티클 생성
             createExplosionParticles(x, y, block.color, 12);
             if (block.isSelpicBlock) {
@@ -1405,6 +1623,7 @@ function clearMatches(matchGroups) {
       const block = grid[row][x];
       if (block) {
         blocksCleared++;
+        recordClearedNameLetter(block);
         createExplosionParticles(x, row, block.color, 15);
         if (block.isSelpicBlock) {
           affectedSelpics.push(block);
@@ -1425,6 +1644,7 @@ function clearMatches(matchGroups) {
       const block = grid[y][col];
       if (block) {
         blocksCleared++;
+        recordClearedNameLetter(block);
         createExplosionParticles(col, y, block.color, 15);
         if (block.isSelpicBlock) {
           affectedSelpics.push(block);
@@ -1462,28 +1682,12 @@ function clearMatches(matchGroups) {
   linesCleared += totalBlocksCleared;
   blocksMatched += totalBlocksCleared; // 모든 블록 카운트 (점수 계산용)
   
-  // 폭발 횟수 계산: 3개 블록 매칭 = 1회 폭발
-  // 일반 매칭 그룹과 행/열 폭발을 모두 카운트
+  // One matched group = one explosion, including SELPIC row/column clears.
   let explosionsThisTurn = 0;
-  
-  // 행/열 전체 폭발 카운트 (SELPIC 블록 효과 - 우선 카운트)
-  if (rowsToClear.length > 0) {
-    explosionsThisTurn += rowsToClear.length; // 각 행 폭발 = 1회 폭발
-  }
-  if (colsToClear.length > 0) {
-    explosionsThisTurn += colsToClear.length; // 각 열 폭발 = 1회 폭발
-  }
-  
-  // 일반 매칭 그룹 카운트 (3개 이상 블록이 매칭된 그룹)
-  // 행/열 전체 클리어는 이미 카운트했으므로 제외
   matchGroups.forEach((group) => {
-    // 행/열 전체 클리어는 이미 카운트했으므로 제외
     if (group && typeof group === 'object' && !Array.isArray(group)) {
-      if (group.isRowClear || group.isColClear) {
-        return;
-      }
+      return;
     }
-    // 일반 매칭 그룹: 3개 이상 블록이 매칭되면 1회 폭발
     if (Array.isArray(group) && group.length >= BLOCKS_PER_EXPLOSION) {
       explosionsThisTurn++;
     }
@@ -1534,61 +1738,51 @@ function applyGravity() {
   }
 }
 
-function checkKoreanNameCollection(block) {
-  const ch = block.content;
-  if (collectedKoreanChars.hasOwnProperty(ch) && !collectedKoreanChars[ch]) {
-    collectedKoreanChars[ch] = true;
-    updateKoreanCollectionUI();
-    setStatusMessage(`Collected: ${ch}`);
-    
-    // 수집 시 작은 파티클 효과
-    const px = block.x * CELL_SIZE + (CANVAS_WIDTH - COLS * CELL_SIZE) / 2 + CELL_SIZE / 2;
-    const py = block.y * CELL_SIZE + GRID_TOP_OFFSET + CELL_SIZE / 2;
-    createExplosionParticles(block.x, block.y, '#f97316', 8);
-  }
-
-  const allCollected = koreanNameSet.length > 0 && koreanNameSet.every((c) => collectedKoreanChars[c]);
-
-  if (allCollected) {
-    score += 500;
-    setStatusMessage('Special characters complete! Bonus triggered!');
-    
-    // 완성 시 대규모 파티클 효과
-    for (let x = 0; x < COLS; x++) {
-      for (let y = 0; y < ROWS; y++) {
-        if (grid[y][x]) {
-          createBonusParticles(x, y, 3);
-        }
-      }
-    }
-    
-    // 강한 화면 흔들림
-    addScreenShake(10);
-    
-    applyKoreanBonus();
-    koreanNameSet.forEach((c) => {
-      collectedKoreanChars[c] = false;
-    });
-    updateKoreanCollectionUI();
-    updateHud();
-  }
+function isNameClearBonusReady() {
+  if (nameLetterSet.length < NAME_CLEAR_BONUS_MIN_UNIQUE_LETTERS) return false;
+  return nameLetterSet.every((ch) => collectedNameLetters[ch]);
 }
 
-function applyKoreanBonus() {
-  const clearedRows = new Set();
-  for (let i = 0; i < 3; i++) {
-    const row = Math.floor(Math.random() * ROWS);
-    clearedRows.add(row);
-  }
-  clearedRows.forEach((row) => {
+function tryNameClearBonus() {
+  if (nameClearBonusUsedThisLevel || !isNameClearBonusReady()) return;
+
+  nameClearBonusUsedThisLevel = true;
+  let blocksCleared = 0;
+  for (let y = 0; y < ROWS; y++) {
     for (let x = 0; x < COLS; x++) {
-      if (grid[row][x]) {
-        createBonusParticles(x, row, 5);
-      }
-      grid[row][x] = null;
+      const block = grid[y][x];
+      if (!block) continue;
+      blocksCleared++;
+      createBonusParticles(x, y, 4);
+      grid[y][x] = null;
     }
-  });
+  }
+
+  score += 500;
+  if (blocksCleared > 0) {
+    let totalPoints = 0;
+    for (let i = 0; i < blocksCleared; i++) {
+      totalPoints += Math.floor(Math.random() * 46) + 5;
+    }
+    score += totalPoints;
+    linesCleared += blocksCleared;
+    blocksMatched += blocksCleared;
+    addScreenShake(10);
+    playExplosionSound();
+  }
+
+  const currentLevelExplosions = explosionsMatched - levelStartExplosionsMatched;
+  const remainingExplosionsNeeded = EXPLOSIONS_TARGET_PER_LEVEL - currentLevelExplosions;
+  if (!levelCompleted && remainingExplosionsNeeded > 0) {
+    explosionsMatched += 1;
+  }
+
   applyGravity();
+  setStatusMessage('Name complete! All blocks cleared.');
+  updateHud();
+  if (!levelCompleted) {
+    checkLevelCompletion();
+  }
 }
 
 function applyMaterialEffects(materialBlocks) {
@@ -1816,31 +2010,18 @@ function drawGrid() {
       if (cell) {
         drawCell(x, y, cell);
       } else {
-        // 그리드 라인을 더 화려하게
-        const px = x * CELL_SIZE + (CANVAS_WIDTH - COLS * CELL_SIZE) / 2;
-        const py = y * CELL_SIZE + GRID_TOP_OFFSET;
-        const alpha = 0.1 + 0.1 * Math.sin(gameTime * 0.002 + x + y);
-        ctx.strokeStyle = `hsla(${backgroundHue}, 60%, 60%, ${alpha})`;
-        ctx.lineWidth = 0.5;
-        ctx.strokeRect(px, py, CELL_SIZE, CELL_SIZE);
+        drawEmptyCell(x, y);
       }
     }
   }
 
-  // 현재 블록에 트레일 효과
   if (currentBlock) {
-    // 트레일 (2개 레이어)
-    for (let i = 1; i <= 2; i++) {
-      const trailY = currentBlock.y + i;
-      if (trailY < ROWS) {
-        ctx.save();
-        ctx.globalAlpha = 0.2 / i;
-        drawCell(currentBlock.x, trailY, {
-          ...currentBlock,
-          color: currentBlock.color
-        });
-        ctx.restore();
-      }
+    const trailY = currentBlock.y + 1;
+    if (trailY < ROWS && !grid[trailY][currentBlock.x]) {
+      ctx.save();
+      ctx.globalAlpha = 0.18;
+      drawCell(currentBlock.x, trailY, currentBlock);
+      ctx.restore();
     }
     drawCell(currentBlock.x, currentBlock.y, currentBlock);
   }
@@ -1899,171 +2080,133 @@ function drawGameOverOverlay() {
   ctx.restore();
 }
 
+function getCellOrigin(x, y) {
+  return {
+    px: x * CELL_SIZE + (CANVAS_WIDTH - COLS * CELL_SIZE) / 2,
+    py: y * CELL_SIZE + GRID_TOP_OFFSET
+  };
+}
+
+function hexToRgb(color) {
+  const hex = String(color || '').replace('#', '');
+  if (hex.length !== 6) {
+    return { r: 148, g: 163, b: 184 };
+  }
+  return {
+    r: parseInt(hex.slice(0, 2), 16),
+    g: parseInt(hex.slice(2, 4), 16),
+    b: parseInt(hex.slice(4, 6), 16)
+  };
+}
+
+function resolveBlockAppearance(block) {
+  if (!block) return BLOCK_TILE.english;
+  if (block.isRandomBlock) return BLOCK_TILE.obstacle;
+  if (block.isSelpicBlock) return BLOCK_TILE.selpic;
+  if (block.isKoreanCollectionBlock) return BLOCK_TILE.korean;
+  return BLOCK_TILE.english;
+}
+
+function drawEmptyCell(x, y) {
+  const { px, py } = getCellOrigin(x, y);
+  const inset = 3;
+  roundRect(ctx, px + inset, py + inset, CELL_SIZE - inset * 2, CELL_SIZE - inset * 2, 6);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.07)';
+  ctx.fill();
+}
+
+function fitBlockLabel(text, maxWidth, baseSize) {
+  let size = baseSize;
+  ctx.font = `700 ${size}px Inter, system-ui, sans-serif`;
+  while (size > 8 && ctx.measureText(text).width > maxWidth) {
+    size -= 1;
+    ctx.font = `700 ${size}px Inter, system-ui, sans-serif`;
+  }
+  return size;
+}
+
 function drawCell(x, y, block) {
-  const px = x * CELL_SIZE + (CANVAS_WIDTH - COLS * CELL_SIZE) / 2;
-  const py = y * CELL_SIZE + GRID_TOP_OFFSET;
+  const { px, py } = getCellOrigin(x, y);
+  const appearance = resolveBlockAppearance(block);
+  const inset = 2.5;
+  const tileX = px + inset;
+  const tileY = py + inset;
+  const tileSize = CELL_SIZE - inset * 2;
+  const radius = 6;
+  const isObstacle = !!block.isRandomBlock;
+  const isSelpic = !!block.isSelpicBlock;
 
-  // 3D 입체형 블록 설정
-  const depth = 4; // 블록 깊이 (픽셀)
-  const offsetX = 3; // 등각 투영 X 오프셋
-  const offsetY = 2; // 등각 투영 Y 오프셋
-  
-  // 투명도 설정
-  let alpha = 1.0;
-  if (block.isRandomBlock) {
-    alpha = 0.7;
-  } else if (block.isSelpicBlock && block.selpicType) {
-    const selpicType = block.selpicType;
-    if (selpicType.pattern === 'shimmer') {
-      alpha = Math.sin(gameTime * 0.01 + x + y) * 0.3 + 0.7;
-    }
-  }
-  
   ctx.save();
-  ctx.globalAlpha = alpha;
-  
-  // 블록 색상 설정
-  const baseColor = block.color;
-  const lightColor = adjustBrightness(baseColor, 40); // 밝은 면
-  const darkColor = adjustBrightness(baseColor, -40); // 어두운 면
-  const topColor = adjustBrightness(baseColor, 20); // 상단 면
-  
-  // 3D 박스 그리기 (등각 투영)
-  // 1. 상단 면 (가장 밝음)
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(px + CELL_SIZE, py);
-  ctx.lineTo(px + CELL_SIZE + offsetX, py - offsetY);
-  ctx.lineTo(px + offsetX, py - offsetY);
-  ctx.closePath();
-  ctx.fillStyle = topColor;
-  ctx.fill();
-  
-  // 상단 면 하이라이트
-  const topGradient = ctx.createLinearGradient(px, py, px + CELL_SIZE, py - offsetY);
-  topGradient.addColorStop(0, adjustBrightness(topColor, 30));
-  topGradient.addColorStop(1, topColor);
-  ctx.fillStyle = topGradient;
-  ctx.fill();
-  
-  // 2. 오른쪽 면 (중간 밝기)
-  ctx.beginPath();
-  ctx.moveTo(px + CELL_SIZE, py);
-  ctx.lineTo(px + CELL_SIZE + offsetX, py - offsetY);
-  ctx.lineTo(px + CELL_SIZE + offsetX, py + CELL_SIZE - offsetY);
-  ctx.lineTo(px + CELL_SIZE, py + CELL_SIZE);
-  ctx.closePath();
-  ctx.fillStyle = baseColor;
-  ctx.fill();
-  
-  // 오른쪽 면 그라디언트
-  const rightGradient = ctx.createLinearGradient(px + CELL_SIZE, py, px + CELL_SIZE + offsetX, py);
-  rightGradient.addColorStop(0, adjustBrightness(baseColor, 10));
-  rightGradient.addColorStop(1, darkColor);
-  ctx.fillStyle = rightGradient;
-  ctx.fill();
-  
-  // 3. 앞면 (메인 면)
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(px + CELL_SIZE, py);
-  ctx.lineTo(px + CELL_SIZE, py + CELL_SIZE);
-  ctx.lineTo(px, py + CELL_SIZE);
-  ctx.closePath();
-  
-  // 앞면 그라디언트
-  const frontGradient = ctx.createLinearGradient(px, py, px + CELL_SIZE, py + CELL_SIZE);
-  frontGradient.addColorStop(0, lightColor);
-  frontGradient.addColorStop(0.5, baseColor);
-  frontGradient.addColorStop(1, adjustBrightness(baseColor, -20));
-  ctx.fillStyle = frontGradient;
-  ctx.fill();
-  
-  // SELPIC 블록 특수 효과
-  if (block.isSelpicBlock && block.selpicType) {
-    const selpicType = block.selpicType;
-    if (selpicType.pattern === 'shimmer') {
-      // SELPIC: 무지개 효과
-      const shimmerGradient = ctx.createLinearGradient(px, py, px + CELL_SIZE, py + CELL_SIZE);
-      const hue = (gameTime * 0.1 + x + y) % 360;
-      shimmerGradient.addColorStop(0, `hsl(${hue}, 70%, 60%)`);
-      shimmerGradient.addColorStop(0.5, `hsl(${(hue + 60) % 360}, 70%, 60%)`);
-      shimmerGradient.addColorStop(1, `hsl(${(hue + 120) % 360}, 70%, 60%)`);
-      ctx.fillStyle = shimmerGradient;
-      ctx.fill();
-    }
-  }
-  
-  // 테두리 (3D 효과를 위한)
-  ctx.strokeStyle = adjustBrightness(baseColor, -30);
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  
-  // 글로우 효과
-  if (block.isKoreanCollectionBlock) {
-    ctx.shadowBlur = 8;
-    ctx.shadowColor = '#f97316';
-  } else if (block.isSelpicBlock) {
-    ctx.shadowBlur = 10;
-    ctx.shadowColor = block.color;
-  } else if (!block.isRandomBlock) {
-    ctx.shadowBlur = 4;
-    ctx.shadowColor = block.color;
-  }
-  
-  ctx.restore();
 
-  // 텍스트에 그림자 효과 (3D 블록 위에 표시)
-  ctx.save();
-  
-  // 3D 블록의 앞면 중앙에 텍스트 표시
-  const textX = px + CELL_SIZE / 2;
-  const textY = py + CELL_SIZE / 2;
-  
-  if (block.isRandomBlock) {
-    // 랜덤 블록 텍스트는 약간 더 밝게
-    ctx.globalAlpha = 0.9;
-    ctx.fillStyle = '#e2e8f0';
-    ctx.shadowBlur = 3;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-    ctx.font = 'bold 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const text = String(block.content).slice(0, 5);
-    ctx.fillText(text, textX, textY);
-  } else if (block.isSelpicBlock && block.selpicType) {
-    // SELPIC 블록 텍스트 (아이콘 포함)
-    const selpicType = block.selpicType;
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowBlur = 4;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-    ctx.font = 'bold 9px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    // 아이콘과 텍스트 함께 표시
-    const icon = selpicType.icon || '';
-    const text = String(block.content).slice(0, 4);
-    ctx.fillText(icon + ' ' + text, textX, textY);
+  ctx.shadowColor = 'rgba(2, 6, 23, 0.45)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 1.5;
+  roundRect(ctx, tileX, tileY, tileSize, tileSize, radius);
+  ctx.fillStyle = appearance.fill;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  const fillGradient = ctx.createLinearGradient(tileX, tileY, tileX, tileY + tileSize);
+  if (isObstacle) {
+    fillGradient.addColorStop(0, '#64748b');
+    fillGradient.addColorStop(1, '#334155');
   } else {
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowBlur = 3;
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-    ctx.font = 'bold 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const text = String(block.content).slice(0, 5);
-    ctx.fillText(text, textX, textY);
+    fillGradient.addColorStop(0, adjustBrightness(appearance.fill, 28));
+    fillGradient.addColorStop(0.55, appearance.fill);
+    fillGradient.addColorStop(1, adjustBrightness(appearance.fill, -22));
   }
+  roundRect(ctx, tileX, tileY, tileSize, tileSize, radius);
+  ctx.fillStyle = fillGradient;
+  ctx.fill();
+
+  if (!isObstacle) {
+    ctx.save();
+    roundRect(ctx, tileX, tileY, tileSize, tileSize, radius);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    roundRect(ctx, tileX + 2, tileY + 2, tileSize - 4, tileSize * 0.38, 4);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  roundRect(ctx, tileX + 0.5, tileY + 0.5, tileSize - 1, tileSize - 1, radius - 0.5);
+  ctx.strokeStyle = isSelpic ? 'rgba(253, 224, 71, 0.85)' : 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = isSelpic ? 1.4 : 1;
+  ctx.stroke();
+
+  if (isSelpic) {
+    const pulse = 0.35 + 0.2 * Math.sin(gameTime * 0.006);
+    roundRect(ctx, tileX + 2, tileY + 2, tileSize - 4, tileSize - 4, 4);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  const label = isSelpic
+    ? 'SP'
+    : String(block.content || '').slice(0, 5);
+  const textX = px + CELL_SIZE / 2;
+  const textY = py + CELL_SIZE / 2 + 0.5;
+  const fontSize = fitBlockLabel(label, tileSize - 6, isObstacle ? 13 : 11);
+  ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = appearance.text;
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
+  ctx.shadowBlur = 2;
+  ctx.fillText(label, textX, textY);
+
   ctx.restore();
 }
 
 function adjustBrightness(color, amount) {
-  // 간단한 밝기 조정 (hex 색상)
-  const hex = color.replace('#', '');
-  const r = Math.max(0, Math.min(255, parseInt(hex.substr(0, 2), 16) + amount));
-  const g = Math.max(0, Math.min(255, parseInt(hex.substr(2, 2), 16) + amount));
-  const b = Math.max(0, Math.min(255, parseInt(hex.substr(4, 2), 16) + amount));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+  const { r, g, b } = hexToRgb(color);
+  const nextR = Math.max(0, Math.min(255, r + amount));
+  const nextG = Math.max(0, Math.min(255, g + amount));
+  const nextB = Math.max(0, Math.min(255, b + amount));
+  return `#${nextR.toString(16).padStart(2, '0')}${nextG.toString(16).padStart(2, '0')}${nextB.toString(16).padStart(2, '0')}`;
 }
 
 function roundRect(ctx, x, y, width, height, radius) {
@@ -2098,6 +2241,9 @@ function gameLoop(timestamp) {
     return;
   }
   
+  if (!lastTimestamp) {
+    lastTimestamp = timestamp;
+  }
   const delta = timestamp - lastTimestamp;
   lastTimestamp = timestamp;
   
@@ -2155,7 +2301,7 @@ function setupInput() {
   const restartButton = document.getElementById('restartButton');
   if (restartButton) {
     restartButton.addEventListener('click', () => {
-      resetGame();
+      retryCurrentLevel();
     });
   }
   
@@ -2167,6 +2313,34 @@ function setupInput() {
   }
 
   setupTouchControls();
+  setupSwipeControls();
+}
+
+function setupSwipeControls() {
+  if (!canvas) return;
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+
+  canvas.addEventListener('touchstart', (event) => {
+    if (!event.changedTouches || !event.changedTouches[0]) return;
+    tracking = true;
+    startX = event.changedTouches[0].clientX;
+    startY = event.changedTouches[0].clientY;
+  }, { passive: true });
+
+  canvas.addEventListener('touchend', (event) => {
+    if (!tracking || !event.changedTouches || !event.changedTouches[0]) return;
+    tracking = false;
+    const dx = event.changedTouches[0].clientX - startX;
+    const dy = event.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      enqueueMove(dx > 0 ? 'right' : 'left');
+    } else if (dy > 0) {
+      enqueueMove('down');
+    }
+  }, { passive: true });
 }
 
 /** Queue the same logical input as Arrow keys — used by on-screen buttons on touch devices. */
@@ -2831,14 +3005,21 @@ function setupSidebarToggle() {
   
   if (!sidebar || !gameLayout) return;
 
-  const toggleSidebar = () => {
-    gameLayout.classList.toggle('sidebar-collapsed');
-    const isCollapsed = gameLayout.classList.contains('sidebar-collapsed');
+  const setSidebarCollapsed = (collapsed) => {
+    gameLayout.classList.toggle('sidebar-collapsed', collapsed);
     const toggleIcon = document.getElementById('sidebarToggleIcon');
     if (toggleIcon) {
-      toggleIcon.textContent = isCollapsed ? '▶' : '◀';
+      toggleIcon.textContent = collapsed ? '▶' : '◀';
     }
   };
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed(!gameLayout.classList.contains('sidebar-collapsed'));
+  };
+
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    setSidebarCollapsed(true);
+  }
 
   if (sidebarToggle) {
     sidebarToggle.addEventListener('click', toggleSidebar);
@@ -2867,14 +3048,8 @@ function startGame() {
     gameRoot.classList.add('game-running');
   }
   
-  // 게임 초기화 (resetGame 내부에서 음악 자동 재생됨)
   resetGame();
-  
-  // 게임 루프 시작
-  requestAnimationFrame((ts) => {
-    lastTimestamp = ts;
-    requestAnimationFrame(gameLoop);
-  });
+  lastTimestamp = performance.now();
   
   setStatusMessage('Game Started! Collect characters and match blocks!');
 }
@@ -2887,6 +3062,8 @@ function init() {
   }
   ctx = canvas.getContext('2d');
   parseUrlConfig();
+  const enInput = document.getElementById('startEnglishName');
+  if (enInput && userNameEnglish) enInput.value = userNameEnglish;
   initGrid();
   initBackgroundStars();
   initNameSets();

@@ -13,9 +13,19 @@ const db = vi.hoisted(() => ({
   grade: 0,
 }))
 
+vi.mock('server-only', () => ({}))
+
 vi.mock('@/lib/supabase/admin', () => {
   const client = {
     from(table: string) {
+      if (table === 'game_promo_registrations') {
+        const chain: any = {
+          select: () => chain,
+          eq: () => chain,
+          maybeSingle: async () => ({ data: null, error: null }),
+        }
+        return chain
+      }
       if (table === 'orders') {
         db.orderReads++
         const chain: any = {
@@ -52,6 +62,10 @@ vi.mock('@/lib/supabase/admin', () => {
 vi.mock('@/lib/server/resolveStorefrontVipGrade', () => ({
   resolveStorefrontVipGradeFromOrders: async () => ({ gradeCode: db.grade, totalSales: 0, orders: [], fromManualOverride: false }),
   countPromoUsageForEmail: () => 0,
+}))
+
+vi.mock('@/lib/server/readRegisteredGamePromo', () => ({
+  readRegisteredGamePromo: async () => null,
 }))
 
 import { useContentStore } from '@/lib/contentStore'

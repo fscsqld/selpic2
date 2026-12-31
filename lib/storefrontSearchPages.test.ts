@@ -8,7 +8,7 @@ describe('storefront search page labels', () => {
   it('uses Custom Design Studio and checkout-oriented Promo Codes copy', () => {
     expect(searchPages).toContain("label: 'Custom Design Studio'")
     expect(searchPages).toContain("label: 'Promo Codes'")
-    expect(searchPages).toContain('Tetris reward codes to use at checkout')
+    expect(searchPages).toContain('Name Match reward codes to use at checkout')
     expect(searchPages).not.toContain("label: 'Custom Design'")
   })
 

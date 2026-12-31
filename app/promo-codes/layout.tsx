@@ -6,7 +6,7 @@ export const metadata: Metadata = buildPublicMetadata({
   path: '/promo-codes',
   title: 'Promo Codes',
   description:
-    'View Tetris reward codes saved for checkout. Enter a code at checkout to apply the discount.',
+    'View Name Match reward codes saved for checkout. Enter a code at checkout to apply the discount.',
   robots: { index: false, follow: true },
 })
 

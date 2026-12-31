@@ -15,7 +15,7 @@ export const GAME_LEVEL_5_REWARD = {
 } as const
 
 export const GAME_PROMO_STORE_DESCRIPTION =
-  `🎮 Selpic TETRIS Level 5 Clear Reward - ${GAME_LEVEL_5_REWARD.discountPercent}% OFF (Max $${GAME_LEVEL_5_REWARD.maxDiscountAmount}) | Valid for ${GAME_LEVEL_5_REWARD.validityMonths} months`
+  `🎮 Selpic Name Match Reward - ${GAME_LEVEL_5_REWARD.discountPercent}% OFF (Max $${GAME_LEVEL_5_REWARD.maxDiscountAmount}) | Valid for ${GAME_LEVEL_5_REWARD.validityMonths} months`
 
 export const GAME_PROMO_CUSTOMER_TERMS: ReadonlyArray<{ label: string; value: string }> = [
   { label: 'Discount', value: `${GAME_LEVEL_5_REWARD.discountPercent}% off all items` },

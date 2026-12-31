@@ -2,7 +2,7 @@
 <html lang="en" dir="ltr">
   <head>
     <meta charset="UTF-8" />
-    <title>SELPIC TETRIS</title>
+    <title>SELPIC Name Match</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -17,10 +17,14 @@
             <span id="sidebarToggleIcon">◀</span>
           </button>
           <div id="startScreen" class="start-screen">
-            <h2 class="start-title">SELPIC TETRIS</h2>
-            <p class="start-subtitle">Collect characters and match blocks!</p>
+            <h2 class="start-title">SELPIC Name Match</h2>
+            <p class="start-subtitle">Match 3 letters in a row, column, or diagonal.</p>
+            <div class="start-name-fields">
+              <label class="start-name-label" for="startEnglishName">Name (optional)</label>
+              <input id="startEnglishName" class="start-name-input" type="text" maxlength="12" placeholder="Leave blank to use SELPIC" />
+            </div>
             <div class="start-buttons">
-              <button id="startButton" class="start-button">▶ Start Game</button>
+              <button id="startButton" class="start-button">▶ Play</button>
               <button id="tutorialButton" class="tutorial-button">📖 Tutorial</button>
             </div>
           </div>
@@ -35,28 +39,42 @@
                 <div class="tutorial-step-number">1</div>
                 <div class="tutorial-step-content">
                   <h3>Move Blocks</h3>
-                  <p>Use <kbd>←</kbd> <kbd>→</kbd> arrow keys to move blocks left and right. Use <kbd>↓</kbd> to drop blocks faster. On phone or tablet, use the <strong>on-screen direction buttons</strong> below the score bar (Pause is included there). Blocks fall automatically at a speed that increases with each level.</p>
+                  <p>Use <kbd>←</kbd> <kbd>→</kbd> arrow keys to move blocks left and right. Use <kbd>↓</kbd> to drop blocks faster. On phone or tablet, swipe the board or use the on-screen buttons. Blocks fall automatically.</p>
                 </div>
               </div>
               <div class="tutorial-step">
                 <div class="tutorial-step-number">2</div>
                 <div class="tutorial-step-content">
                   <h3>Match Blocks</h3>
-                  <p>Match exactly 3 blocks of the same content horizontally or vertically to clear them. Each block cleared gives random points (5-50 points). Match 3 blocks = 1 explosion!</p>
+                  <p>Match 3 or more of the same letter horizontally, vertically, or diagonally. Those matched letters clear. Each match counts as 1 explosion.</p>
+                  <div class="tutorial-match-examples" aria-label="Match examples">
+                    <div class="tutorial-match-example">
+                      <span>Horizontal</span>
+                      <div class="tutorial-match-grid tutorial-match-grid-h"><i>M</i><i>M</i><i>M</i></div>
+                    </div>
+                    <div class="tutorial-match-example">
+                      <span>Vertical</span>
+                      <div class="tutorial-match-grid tutorial-match-grid-v"><i>A</i><i>A</i><i>A</i></div>
+                    </div>
+                    <div class="tutorial-match-example">
+                      <span>Diagonal</span>
+                      <div class="tutorial-match-grid tutorial-match-grid-d"><i>E</i><i></i><i></i><i></i><i>E</i><i></i><i></i><i></i><i>E</i></div>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="tutorial-step">
                 <div class="tutorial-step-number">3</div>
                 <div class="tutorial-step-content">
                   <h3>Block Types</h3>
-                  <p><strong>English Blocks</strong> (Blue): Match blocks with your English name. <strong>Korean Blocks</strong> (Orange/Red): Match blocks with your Korean name - collect all characters! <strong>SELPIC Blocks</strong> (Purple, "SP"): Match 3 to explode entire row or column! <strong>Random Blocks</strong> (Yellow, symbols): Cannot be matched - they act as obstacles.</p>
+                  <p><strong>Name letters</strong> (Blue): One letter from your name, or SELPIC if you skip the name. <strong>SELPIC blocks</strong> (Purple, "SP"): Match 3 across to clear the row, or 3 down to clear the column. <strong>Obstacle blocks</strong> (Gray symbols): Cannot be matched.</p>
                 </div>
               </div>
               <div class="tutorial-step">
                 <div class="tutorial-step-number">4</div>
                 <div class="tutorial-step-content">
                   <h3>Complete Levels</h3>
-                  <p>Complete 10 explosions (3 blocks = 1 explosion) to finish each level. Complete all 5 levels to unlock a promo code: 10% off your order (max discount $15), valid for 6 months, one use per customer. Each level has faster block falling speed.</p>
+                  <p>Complete 6 explosions to finish each level. Complete all 3 levels to unlock a promo code: 10% off your order (max discount $15), valid for 6 months, one use per customer. Sign in to receive the code. If you fail, Play Again retries the current level.</p>
                 </div>
               </div>
               <div class="tutorial-step">
@@ -70,10 +88,11 @@
             <div class="tutorial-tips">
               <h3>💡 Tips & Block Features</h3>
               <ul>
-                <li><strong>Random blocks</strong> (yellow symbols like ★, ◆, ●) cannot be matched - they act as obstacles</li>
-                <li><strong>SELPIC blocks</strong> (purple "SP") are powerful - match 3 horizontally to clear the entire row, or vertically to clear the entire column!</li>
-                <li><strong>Korean blocks</strong> can be collected - try to collect all characters from your Korean name</li>
-                <li><strong>Mission Progress</strong>: Each explosion (3 blocks matched) = 10% progress. You need 10 explosions to complete a level</li>
+                <li><strong>Obstacle blocks</strong> (gray symbols like ★, ◆, ●) cannot be matched</li>
+                <li><strong>SELPIC blocks</strong> (purple "SP") are powerful - match 3 horizontally to clear the entire row, or vertically to clear the entire column. A diagonal SP match clears only those SP blocks.</li>
+                <li><strong>Name bonus</strong>: Clear every unique letter in your name during a level to explode all remaining blocks. This bonus counts as 1 explosion and can trigger once per level.</li>
+                <li><strong>Mission Progress</strong>: Each match = 1 explosion. You need 6 explosions to complete a level</li>
+                <li>Music starts off. Turn it on from the sidebar if you want background music.</li>
                 <li><strong>Scoring</strong>: Each block gives random points (5-50 points) when cleared</li>
                 <li>Pause: press <kbd>SPACE</kbd> or <kbd>P</kbd>, tap <strong>Pause</strong> in the sidebar, or use the touch <strong>Pause</strong> button below the score bar on mobile/tablet</li>
                 <li>Plan your moves to create row/column explosions with SELPIC blocks for maximum effect</li>
@@ -100,9 +119,14 @@
                 <span class="hud-label">Lines</span>
                 <span id="linesValue" class="hud-value">0</span>
               </div>
+              <div class="hud-item">
+                <span class="hud-label">Next</span>
+                <span id="nextBlockValue" class="next-block-value">—</span>
+              </div>
             </div>
             <div id="statusMessage" class="status-message"></div>
             <div id="levelProgress" class="level-progress"></div>
+            <div id="nameLetterProgress" class="name-letter-progress" aria-label="Name letter progress"></div>
           </div>
         </div>
 
@@ -112,9 +136,14 @@
             <h2 id="levelCompleteTitle" class="level-complete-title">Level Complete!</h2>
             <p id="levelCompleteMessage" class="level-complete-message"></p>
             <div id="promoCodeSection" class="promo-code-section hidden">
-              <h3 class="promo-code-title">🎉 Congratulations! 🎉</h3>
-              <p class="promo-code-description">You've completed all levels! Here's your promo code:</p>
-              <div class="promo-code-display">
+              <h3 id="promoCodeTitle" class="promo-code-title">🎉 Congratulations! 🎉</h3>
+              <p id="promoCodeDescription" class="promo-code-description">You've completed all levels! Here's your promo code:</p>
+              <div id="promoLoginPrompt" class="promo-login-prompt hidden">
+                <p>Guests can play, but the code is saved only after sign-in.</p>
+                <a href="/login?next=/promo-codes" target="_top" class="promo-code-link-button">Sign in</a>
+                <a href="/register?next=/promo-codes" target="_top" class="promo-code-link-button">Create account</a>
+              </div>
+              <div id="promoCodeDisplay" class="promo-code-display">
                 <input type="text" id="promoCodeValue" class="promo-code-input" readonly />
                 <button id="copyPromoCode" class="copy-promo-code-button">Copy</button>
               </div>
@@ -169,12 +198,12 @@
             <h3 class="sidebar-heading score-board-title">⚙️ Current Settings</h3>
             <div class="score-board">
               <div class="score-board-item">
-                <div class="score-board-label">English Name</div>
+                <div class="score-board-label">Name</div>
                 <div id="settingEnglishName" class="score-board-value">—</div>
               </div>
               <div class="score-board-item">
-                <div class="score-board-label">Korean Name</div>
-                <div id="settingKoreanName" class="score-board-value">—</div>
+                <div class="score-board-label">Name letters</div>
+                <div id="settingNameLetters" class="score-board-value">—</div>
               </div>
               <div class="score-board-item">
                 <div class="score-board-label">Material</div>

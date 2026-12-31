@@ -2,7 +2,12 @@
 
 import { useEffect } from 'react'
 import { useContentStore } from '@/lib/contentStore'
-import { GAME_PROMO_STORE_DESCRIPTION } from '@/lib/game-promo-constants'
+import { GAME_LEVEL_5_REWARD, GAME_PROMO_STORE_DESCRIPTION } from '@/lib/game-promo-constants'
+import {
+  claimPendingGameRewardForUser,
+  hydrateGamePromoWalletFromServer,
+} from '@/lib/game-promo-storage'
+import { useUserAuth } from '@/lib/userAuth'
 
 /**
  * 게임에서 생성된 프로모 코드를 contentStore에 자동으로 추가하는 컴포넌트
@@ -13,6 +18,41 @@ export default function GamePromoCodeSync() {
   const addPromoCode = useContentStore((state) => state.addPromoCode)
   const updatePromoCode = useContentStore((state) => state.updatePromoCode)
   const getPromoCodeByCode = useContentStore((state) => state.getPromoCodeByCode)
+  const userId = useUserAuth((state) => state.user?.id)
+
+  useEffect(() => {
+    if (!userId) return
+    void hydrateGamePromoWalletFromServer(userId).then((entries) => {
+      claimPendingGameRewardForUser(userId)
+      const latest = entries.find((entry) => entry.source === GAME_LEVEL_5_REWARD.source && entry.code)
+      const reward =
+        latest ||
+        (() => {
+          try {
+            const pendingRaw = localStorage.getItem('selpic-game-promo-pending')
+            return pendingRaw ? JSON.parse(pendingRaw) : null
+          } catch {
+            return null
+          }
+        })()
+      if (!reward?.code) return
+      if (getPromoCodeByCode(reward.code)) return
+      try {
+        localStorage.setItem(
+          'selpic-game-promo-pending',
+          JSON.stringify({
+            code: reward.code,
+            source: GAME_LEVEL_5_REWARD.source,
+            level: reward.level,
+            score: reward.score,
+            timestamp: reward.date || reward.timestamp || new Date().toISOString(),
+          })
+        )
+      } catch {
+        /* ignore quota / private mode */
+      }
+    })
+  }, [userId, getPromoCodeByCode])
 
   useEffect(() => {
     const upgradeLegacyGamePromoCodes = () => {

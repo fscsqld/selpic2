@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useEffect, useRef } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Home } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
@@ -10,6 +10,16 @@ function TetrisGameContent() {
   const searchParams = useSearchParams()
   const { user } = useUserAuth()
   const promoBannerRef = useRef<HTMLDivElement>(null)
+  const [authReady, setAuthReady] = useState(false)
+
+  useEffect(() => {
+    const persistApi = useUserAuth.persist
+    if (!persistApi?.hasHydrated || persistApi.hasHydrated()) {
+      setAuthReady(true)
+      return
+    }
+    return persistApi.onFinishHydration(() => setAuthReady(true))
+  }, [])
   
   const en = searchParams.get('en') || ''
   const ko = searchParams.get('ko') || ''
@@ -223,13 +233,17 @@ function TetrisGameContent() {
         </div>
       </header>
       <div className="w-full" style={{ height: 'calc(100vh - 40px)' }}>
+        {authReady ? (
         <iframe
           src={iframeSrc}
           className="w-full h-full border-0"
-          title="Selpic TETRIS"
+          title="SELPIC Name Match"
           allow="autoplay"
           style={{ display: 'block' }}
         />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-white">Loading game...</div>
+        )}
       </div>
       {/* Bottom section - minimal height to maximize game area */}
       <div className="bg-slate-900 border-t border-slate-700 h-[10px]">

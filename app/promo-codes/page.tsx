@@ -8,7 +8,9 @@ import GamePromoRewardTerms from '@/components/GamePromoRewardTerms'
 import { useUserAuth } from '@/lib/userAuth'
 import { addMonthsToIsoDate, GAME_LEVEL_5_REWARD } from '@/lib/game-promo-constants'
 import {
+  claimPendingGameRewardForUser,
   getFinalLevelRewardEntries,
+  hydrateGamePromoWalletFromServer,
   loadGamePromoEntries,
   type GamePromoEntry,
 } from '@/lib/game-promo-storage'
@@ -21,8 +23,19 @@ export default function PromoCodesPage() {
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
 
   useEffect(() => {
-    const entries = loadGamePromoEntries(user?.id)
-    setCodes(entries)
+    let cancelled = false
+    const load = async () => {
+      if (user?.id) {
+        await hydrateGamePromoWalletFromServer(user.id)
+        claimPendingGameRewardForUser(user.id)
+      }
+      if (cancelled) return
+      setCodes(user?.id ? loadGamePromoEntries(user.id) : [])
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
   }, [user?.id])
 
   useEffect(() => {
@@ -82,8 +95,8 @@ export default function PromoCodesPage() {
                 Promo Codes
               </h1>
               <p className="text-sm md:text-base text-slate-300">
-                Your Tetris final-level reward codes for checkout. Saved in this browser; signing in
-                on the same device merges guest rewards into your account view.
+                Your Name Match reward codes for checkout. Sign in to receive the code
+                on this account and view it again on another device.
               </p>
             </div>
 
@@ -153,15 +166,25 @@ export default function PromoCodesPage() {
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-300 space-y-3">
               <p>No promo codes from the game yet.</p>
               <p>
-                Play Selpic TETRIS, complete all 5 levels, then return here to copy your code for
-                checkout.
+                Play SELPIC Name Match, complete all 3 levels, then sign in to receive your code
+                for checkout.
               </p>
-              <Link
-                href="/custom-design"
-                className="inline-flex items-center gap-2 text-sky-300 hover:text-sky-200 font-medium"
-              >
-                Go to Custom Design to play
-              </Link>
+              <div className="flex flex-col gap-2">
+                <Link
+                  href="/tetris"
+                  className="inline-flex items-center gap-2 text-sky-300 hover:text-sky-200 font-medium"
+                >
+                  Play the game
+                </Link>
+                {!user?.id && (
+                  <Link
+                    href="/login?next=/promo-codes"
+                    className="inline-flex items-center gap-2 text-sky-300 hover:text-sky-200 font-medium"
+                  >
+                    Sign in to save a reward
+                  </Link>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
@@ -266,15 +289,14 @@ export default function PromoCodesPage() {
 
           <footer className="text-xs text-slate-500 pt-4 border-t border-slate-900 space-y-1">
             <p>
-              Codes are stored in this browser. Use the same device and browser at checkout, or copy
-              the code before switching devices.
+              Signed-in rewards stay on this account and can be opened again after you sign in on another device.
             </p>
             {!user?.id && (
               <p>
-                <Link href="/login" className="text-sky-400 hover:text-sky-300 underline">
+                <Link href="/login?next=/promo-codes" className="text-sky-400 hover:text-sky-300 underline">
                   Sign in
                 </Link>{' '}
-                after completing the game to keep guest rewards visible on this page.
+                after completing the mission to receive your promo code.
               </p>
             )}
           </footer>

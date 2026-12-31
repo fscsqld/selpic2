@@ -12,6 +12,7 @@ import { stackVipAndPromoDiscounts } from '@/lib/checkout/stackDiscounts'
 import { computeVipCheckoutBenefit } from '@/lib/checkout/vipCheckoutDiscount'
 import { readCmsCheckoutPricingConfig } from '@/lib/server/cmsCheckoutPricingConfig'
 import { readPromoUsageCountsFromLedger } from '@/lib/server/promoUsageLedger'
+import { readRegisteredGamePromo } from '@/lib/server/readRegisteredGamePromo'
 import {
   countPromoUsageForEmail,
   resolveStorefrontVipGradeFromOrders,
@@ -81,10 +82,14 @@ export async function applyServerCheckoutMoney(args: {
   let promoDiscount = 0
   let promoAllowsStacking = true
   if (promoCodeRaw) {
-    if (!hasCmsPromo) {
+    let promo = hasCmsPromo ? findPromoByCode(cms.promoCodes, promoCodeRaw) : undefined
+    // Registered Tetris rewards live in game_promo_registrations, not CMS promoCodes.
+    if (!promo) {
+      promo = (await readRegisteredGamePromo(promoCodeRaw)) || undefined
+    }
+    if (!promo && !hasCmsPromo) {
       throw new Error('Promo code could not be verified. Please refresh checkout and try again.')
     }
-    const promo = findPromoByCode(cms.promoCodes, promoCodeRaw)
     const usage = countPromoUsageForEmail(orders, promoCodeRaw, args.sessionEmail)
     const validated = validatePromoCodeForCheckout(promo, subtotal, lines, usage)
     if (!validated.valid) {

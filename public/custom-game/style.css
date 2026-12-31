@@ -267,6 +267,7 @@ body {
   max-width: 500px;
   max-height: 400px;
   height: auto;
+  touch-action: none;
 }
 
 .game-layout.sidebar-collapsed #gameCanvas {
@@ -304,6 +305,131 @@ body {
   color: #9ca3af;
   text-align: center;
   margin: 0;
+}
+
+.tutorial-match-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.tutorial-match-example {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.tutorial-match-grid {
+  display: grid;
+  gap: 3px;
+}
+
+.tutorial-match-grid-h {
+  grid-template-columns: repeat(3, 22px);
+}
+
+.tutorial-match-grid-v {
+  grid-template-columns: 22px;
+}
+
+.tutorial-match-grid-d {
+  grid-template-columns: repeat(3, 22px);
+}
+
+.tutorial-match-grid i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #3b82f6;
+  color: #fff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tutorial-match-grid i:empty {
+  background: rgba(51, 65, 85, 0.7);
+}
+
+.start-name-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(280px, 86vw);
+}
+
+.start-name-label {
+  font-size: 12px;
+  color: #cbd5e1;
+  text-align: left;
+}
+
+.start-name-input {
+  width: 100%;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+
+.name-letter-progress {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  min-height: 22px;
+  margin-top: 6px;
+}
+
+.name-letter-chip {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(51, 65, 85, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.name-letter-chip.collected {
+  color: #ecfdf5;
+  background: #059669;
+  border-color: #34d399;
+}
+
+.next-block-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  max-width: 28px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  flex: 0 0 28px;
+}
+
+.promo-login-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
 }
 
 .start-button {
@@ -1128,8 +1254,11 @@ body {
   background: rgba(0, 0, 0, 0.8);
   display: flex;
   justify-content: center;
-  align-items: center;
-  z-index: 1000;
+  align-items: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 10050;
   backdrop-filter: blur(5px);
 }
 
@@ -1143,6 +1272,9 @@ body {
   padding: 32px;
   max-width: 500px;
   width: 90%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  margin: auto;
   text-align: center;
   box-shadow: 
     0 20px 60px rgba(0, 0, 0, 0.5),
@@ -1194,6 +1326,16 @@ body {
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.promo-code-display.hidden,
+.promo-login-prompt.hidden,
+.promo-code-hint.hidden,
+.promo-code-link-section.hidden,
+.promo-code-title.hidden,
+.promo-code-description.hidden,
+.promo-code-terms.hidden {
+  display: none;
 }
 
 .promo-code-input {
@@ -1482,6 +1624,10 @@ body {
   font-size: 0.95rem;
   letter-spacing: 0.03em;
   border-color: rgba(96, 165, 250, 0.55);
+}
+
+body.level-complete-open #touchControls.touch-game-controls {
+  display: none !important;
 }
 
 

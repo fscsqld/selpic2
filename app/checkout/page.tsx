@@ -31,7 +31,12 @@ import {
   formatPromoCustomerOffer,
   formatPromoDiscountCaption,
   formatPromoCodeDiscountCaption,
+  validatePromoCodeForCheckout,
 } from '@/lib/checkout/promoCheckoutDiscount'
+import {
+  isGameLevel5PromoCode,
+  type GamePromoCheckoutRecord,
+} from '@/lib/gamePromoCheckout'
 import { buildOrderShippingSnapshot } from '@/lib/shipping/shippingSnapshot'
 import {
   chargedShippingContextForCart,
@@ -337,6 +342,7 @@ export default function CheckoutPage() {
   })
   const [promoCodeInput, setPromoCodeInput] = useState('')
   const [appliedPromoCode, setAppliedPromoCode] = useState<{ code: string; discount: number } | null>(null)
+  const [appliedGamePromo, setAppliedGamePromo] = useState<GamePromoCheckoutRecord | null>(null)
   const [promoCodeError, setPromoCodeError] = useState<string | null>(null)
   const [formData, setFormData] = useState({
     firstName: '',
@@ -593,7 +599,9 @@ export default function CheckoutPage() {
       
       // 프로모션 코드 정보 가져오기
       const promoCodeInfo = appliedPromoCode 
-        ? useContentStore.getState().promoCodes.find((pc: any) => pc.code === appliedPromoCode.code)
+        ? (appliedGamePromo?.code === appliedPromoCode.code
+            ? appliedGamePromo
+            : useContentStore.getState().promoCodes.find((pc: any) => pc.code === appliedPromoCode.code))
         : null
       
       // 둘 다 중복 허용이 true일 때만 합산, 아니면 더 큰 할인만 적용
@@ -632,7 +640,12 @@ export default function CheckoutPage() {
   }
 
   // 프로모션 코드 적용 함수
-  const handleApplyPromoCode = () => {
+  const resolveAppliedPromoDetails = (code: string) => {
+    if (appliedGamePromo && appliedGamePromo.code === code) return appliedGamePromo
+    return getPromoCodeByCode(code)
+  }
+
+  const handleApplyPromoCode = async () => {
     if (!promoCodeInput.trim()) {
       setPromoCodeError('Please enter a promo code')
       return
@@ -666,6 +679,43 @@ export default function CheckoutPage() {
     )
     
     if (!validation.valid) {
+      if (validation.error === 'Promo code not found' && isGameLevel5PromoCode(normalizedCode)) {
+        try {
+          const lookup = async () => {
+            const res = await fetch(`/api/game/promo-lookup?code=${encodeURIComponent(normalizedCode)}`)
+            const data = await res.json().catch(() => ({}))
+            return { res, data }
+          }
+          let { res, data } = await lookup()
+          if (!res.ok || !data?.ok || !data.promo) {
+            await new Promise((resolve) => setTimeout(resolve, 800))
+            ;({ res, data } = await lookup())
+          }
+          if (!res.ok || !data?.ok || !data.promo) {
+            setPromoCodeError('Promo code not found')
+            return
+          }
+          const gamePromo = data.promo as GamePromoCheckoutRecord
+          const usage = orders.filter((order) =>
+            String(order?.promoCode || '').toUpperCase() === normalizedCode &&
+            order?.status !== 'cancelled'
+          ).length
+          const gameValidation = validatePromoCodeForCheckout(gamePromo, subtotal, cartItems, usage)
+          if (!gameValidation.valid) {
+            setPromoCodeError(gameValidation.error || 'Invalid promo code')
+            return
+          }
+          const discount = computePromoDiscountForCart(gamePromo, subtotal, cartItems)
+          setAppliedGamePromo(gamePromo)
+          setAppliedPromoCode({ code: normalizedCode, discount })
+          setPromoCodeError(null)
+          setPromoCodeInput('')
+          return
+        } catch {
+          setPromoCodeError('Promo code not found')
+          return
+        }
+      }
       setPromoCodeError(validation.error || 'Invalid promo code')
       return
     }
@@ -687,6 +737,7 @@ export default function CheckoutPage() {
     })
 
     // 할인 적용
+    setAppliedGamePromo(null)
     setAppliedPromoCode({ code: normalizedCode, discount })
     setPromoCodeError(null)
     setPromoCodeInput('')
@@ -697,6 +748,7 @@ export default function CheckoutPage() {
   // 프로모션 코드 제거 함수
   const handleRemovePromoCode = () => {
     setAppliedPromoCode(null)
+    setAppliedGamePromo(null)
     setPromoCodeError(null)
     setPromoCodeInput('')
   }
@@ -951,7 +1003,7 @@ export default function CheckoutPage() {
         : null
 
       const promoCodeInfo = appliedPromoCode
-        ? useContentStore.getState().promoCodes.find((pc: any) => pc.code === appliedPromoCode.code)
+        ? resolveAppliedPromoDetails(appliedPromoCode.code)
         : null
 
       const vipAllowsStacking = vipBenefit?.benefit?.allowPromoCodeStacking !== false
@@ -1931,7 +1983,7 @@ export default function CheckoutPage() {
                          {formatPromoDiscountCaption(
                            appliedPromoCode.code,
                            formatPromoCustomerOffer(
-                             getPromoCodeByCode(appliedPromoCode.code),
+                             resolveAppliedPromoDetails(appliedPromoCode.code),
                              promoProductNames
                            )
                          )}
@@ -1988,7 +2040,7 @@ export default function CheckoutPage() {
                              <span className="text-sm font-bold text-green-700">-${appliedPromoCode.discount.toFixed(2)}</span>
                            </div>
                            {(() => {
-                             const promo = getPromoCodeByCode(appliedPromoCode.code)
+                             const promo = resolveAppliedPromoDetails(appliedPromoCode.code)
                              const offer = formatPromoCustomerOffer(promo, promoProductNames)
                              if (!offer) return null
                              return (
@@ -2075,7 +2127,7 @@ export default function CheckoutPage() {
                         ? getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, cartItemsForDiscount)
                         : null
                       const promoCodeInfo = appliedPromoCode 
-                        ? useContentStore.getState().promoCodes.find((pc: any) => pc.code === appliedPromoCode.code)
+                        ? resolveAppliedPromoDetails(appliedPromoCode.code)
                         : null
                       const vipAllowsStacking = vipBenefit?.benefit?.allowPromoCodeStacking !== false
                       const promoAllowsStacking = promoCodeInfo?.allowVIPStacking !== false
@@ -2111,7 +2163,7 @@ export default function CheckoutPage() {
                               {formatPromoCodeDiscountCaption(
                                 appliedPromoCode?.code || '',
                                 formatPromoCustomerOffer(
-                                  appliedPromoCode ? getPromoCodeByCode(appliedPromoCode.code) : undefined,
+                                  appliedPromoCode ? resolveAppliedPromoDetails(appliedPromoCode.code) : undefined,
                                   promoProductNames
                                 )
                               )}
@@ -2143,7 +2195,7 @@ export default function CheckoutPage() {
                           ? getVIPGradeBenefitForCheckout(currentUser.currentGrade, subtotal, cartItemsForDiscount)
                           : null
                         const promoCodeInfo = appliedPromoCode 
-                          ? useContentStore.getState().promoCodes.find((pc: any) => pc.code === appliedPromoCode.code)
+                          ? resolveAppliedPromoDetails(appliedPromoCode.code)
                           : null
                         const vipAllowsStacking = vipBenefit?.benefit?.allowPromoCodeStacking !== false
                         const promoAllowsStacking = promoCodeInfo?.allowVIPStacking !== false

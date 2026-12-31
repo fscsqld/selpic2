@@ -3,6 +3,10 @@ import {
   GAME_PROMO_GUEST_STORAGE_KEY,
   gamePromoUserStorageKey,
 } from '@/lib/game-promo-constants'
+import {
+  GAME_REWARD_PENDING_LOGIN_KEY,
+  GAME_REWARD_PENDING_LOGIN_MS,
+} from '@/lib/selpicNameGameRules'
 
 export interface GamePromoEntry {
   code: string
@@ -79,4 +83,140 @@ export function loadGamePromoEntries(userId?: string | null): GamePromoEntry[] {
 
 export function getFinalLevelRewardEntries(entries: GamePromoEntry[]): GamePromoEntry[] {
   return entries.filter((e) => e.source === GAME_LEVEL_5_REWARD.source)
+}
+
+function makeGamePromoCode(): string {
+  let randomCode = ''
+  while (randomCode.length < 6) {
+    randomCode += Math.random().toString(36).slice(2).toUpperCase().replace(/[^A-Z0-9]/g, '')
+  }
+  return `SELPIC-GAME-${randomCode.slice(0, 6)}`
+}
+
+export function markGameRewardPendingLogin(meta?: { score?: number; level?: number }): void {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(
+    GAME_REWARD_PENDING_LOGIN_KEY,
+    JSON.stringify({
+      at: Date.now(),
+      score: meta?.score ?? 0,
+      level: meta?.level ?? 0,
+    })
+  )
+}
+
+function saveUserGamePromoEntries(userId: string, entries: GamePromoEntry[]): void {
+  writeEntries(gamePromoUserStorageKey(userId), entries)
+}
+
+export function mergeGamePromoEntries(a: GamePromoEntry[], b: GamePromoEntry[]): GamePromoEntry[] {
+  return mergeByCode(a, b)
+}
+
+export async function hydrateGamePromoWalletFromServer(userId: string): Promise<GamePromoEntry[]> {
+  if (typeof window === 'undefined' || !userId) return []
+
+  migrateGuestGamePromoCodesToUser(userId)
+  const localEntries = parseEntries(window.localStorage.getItem(gamePromoUserStorageKey(userId)))
+
+  try {
+    const res = await fetch('/api/game/promo-wallet', { credentials: 'same-origin' })
+    if (res.ok) {
+      const data = (await res.json()) as { ok?: boolean; codes?: GamePromoEntry[] }
+      const wallet = Array.isArray(data.codes)
+        ? data.codes.filter((entry) => entry && typeof entry.code === 'string')
+        : []
+      if (wallet.length > 0) {
+        saveUserGamePromoEntries(userId, mergeByCode(localEntries, wallet))
+        return parseEntries(window.localStorage.getItem(gamePromoUserStorageKey(userId)))
+      }
+    }
+  } catch {
+    /* keep local entries if the wallet is unavailable */
+  }
+
+  const localFinal = localEntries.find(
+    (entry) => entry.source === GAME_LEVEL_5_REWARD.source && entry.code
+  )
+  if (localFinal?.code) {
+    try {
+      const registerRes = await fetch('/api/game/promo-register', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: localFinal.code,
+          source: localFinal.source || GAME_LEVEL_5_REWARD.source,
+          score: localFinal.score,
+          level: localFinal.level,
+        }),
+      })
+      if (registerRes.ok) {
+        const registered = (await registerRes.json()) as { code?: string }
+        const ownedCode =
+          typeof registered.code === 'string' && registered.code.trim()
+            ? registered.code.trim().toUpperCase()
+            : localFinal.code
+        if (ownedCode !== localFinal.code) {
+          const next = localEntries.filter((entry) => entry.source !== GAME_LEVEL_5_REWARD.source)
+          next.push({ ...localFinal, code: ownedCode })
+          saveUserGamePromoEntries(userId, next)
+        }
+      }
+    } catch {
+      /* checkout still accepts a previously registered code */
+    }
+  }
+
+  return parseEntries(window.localStorage.getItem(gamePromoUserStorageKey(userId)))
+}
+
+export function claimPendingGameRewardForUser(userId: string): string | null {
+  if (typeof window === 'undefined' || !userId) return null
+
+  migrateGuestGamePromoCodesToUser(userId)
+  const userKey = gamePromoUserStorageKey(userId)
+  const userEntries = parseEntries(window.localStorage.getItem(userKey))
+  const existing = userEntries.find((entry) => entry.source === GAME_LEVEL_5_REWARD.source && entry.code)
+  if (existing?.code) {
+    window.localStorage.removeItem(GAME_REWARD_PENDING_LOGIN_KEY)
+    return existing.code
+  }
+
+  const raw = window.localStorage.getItem(GAME_REWARD_PENDING_LOGIN_KEY)
+  if (!raw) return null
+
+  try {
+    const pending = JSON.parse(raw) as { at?: number; score?: number; level?: number }
+    const issuedAt = typeof pending.at === 'number' ? pending.at : 0
+    if (!issuedAt || Date.now() - issuedAt > GAME_REWARD_PENDING_LOGIN_MS) {
+      window.localStorage.removeItem(GAME_REWARD_PENDING_LOGIN_KEY)
+      return null
+    }
+
+    const code = makeGamePromoCode()
+    const entry: GamePromoEntry = {
+      code,
+      date: new Date().toISOString(),
+      score: typeof pending.score === 'number' ? pending.score : 0,
+      level: typeof pending.level === 'number' ? pending.level : 0,
+      source: GAME_LEVEL_5_REWARD.source,
+    }
+    writeEntries(userKey, [...userEntries, entry])
+    window.localStorage.setItem(
+      'selpic-game-promo-pending',
+      JSON.stringify({
+        code,
+        source: GAME_LEVEL_5_REWARD.source,
+        level: entry.level,
+        score: entry.score,
+        timestamp: entry.date,
+      })
+    )
+    window.localStorage.removeItem(GAME_REWARD_PENDING_LOGIN_KEY)
+    return code
+  } catch {
+    window.localStorage.removeItem(GAME_REWARD_PENDING_LOGIN_KEY)
+    return null
+  }
 }

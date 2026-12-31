@@ -118,8 +118,8 @@ const FIXED_STOREFRONT_PAGES: StorefrontSearchPageHit[] = [
     id: 'page-promo-codes',
     label: 'Promo Codes',
     href: '/promo-codes',
-    description: 'Tetris reward codes to use at checkout',
-    keywords: ['promo', 'coupon', 'discount', 'voucher', 'tetris', 'game reward'],
+    description: 'Name Match reward codes to use at checkout',
+    keywords: ['promo', 'coupon', 'discount', 'voucher', 'tetris', 'name match', 'game reward'],
     kind: 'page',
   },
   {

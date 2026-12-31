@@ -197,7 +197,7 @@ export default function BenefitsClient({ initialCms = null }: { initialCms?: Ben
               All promotional codes are exclusive benefits issued for specific events or targeted customers, including in-game rewards.
             </p>
             <p className="text-sm text-gray-700">
-              Saved Tetris reward codes for this browser are on the{' '}
+              Saved Name Match reward codes for this account are on the{' '}
               <Link href="/promo-codes" className="font-semibold text-purple-700 underline hover:text-purple-800">
                 Promo Codes
               </Link>{' '}
@@ -216,7 +216,7 @@ export default function BenefitsClient({ initialCms = null }: { initialCms?: Ben
                 <div className="text-gray-700">Discount rates are not publicly listed to prevent misuse.</div>
 
                 <div className="font-medium text-gray-800">Game-earned Promo Codes</div>
-                <div className="text-gray-700">Issued as a reward upon completing in-game missions (e.g., Tetris).</div>
+                <div className="text-gray-700">Issued as a reward upon completing in-game missions (e.g., SELPIC Name Match).</div>
                 <div className="text-gray-700">Issued only once per mission completion. May be linked to your login session or user account.</div>
               </div>
             </div>

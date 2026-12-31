@@ -594,14 +594,32 @@ function CustomDesignContent() {
                 <div className="mt-4 p-3 bg-gradient-to-r from-purple-600/20 to-pink-600/20 rounded-lg border border-purple-500/30">
                   <div className="text-xs text-slate-300 leading-relaxed space-y-1">
                     <p className="font-semibold text-purple-300 mb-1.5">
-                      🎮 Play Selpic TETRIS & Win Rewards!
+                      🎮 Play SELPIC Name Match & Win Rewards!
                     </p>
                     <p className="text-[10px] font-bold text-yellow-400 whitespace-nowrap overflow-hidden text-ellipsis">
-                      Complete all 5 levels to unlock a promo code: 10% off (max $15), valid 6 months — one use per customer.
+                      Complete all 3 levels to unlock a promo code: 10% off (max $15), valid 6 months — one use per customer. Sign in to receive the code.
                     </p>
                     <p className="text-slate-400 text-[10px] mt-1.5 italic">
                       Your custom name will appear in the game blocks!
                     </p>
+                    {isSidebarCollapsed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const lines = customText.split('\n').map(line => line.trim()).filter(line => line.length > 0)
+                          const firstLine = lines[0] || ''
+                          let englishName = firstLine.replace(/[^a-zA-Z\s]/g, '').trim()
+                          if (!englishName && firstLine && !firstLine.match(/[\u3131-\u3163\uac00-\ud7a3]/)) {
+                            englishName = firstLine.trim()
+                          }
+                          const userQuery = user?.id ? `&userId=${encodeURIComponent(user.id)}` : ''
+                          router.push(`/tetris?en=${encodeURIComponent(englishName)}${userQuery}`)
+                        }}
+                        className="mt-2 w-full px-3 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg font-semibold text-xs"
+                      >
+                        Play Game
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1020,7 +1038,6 @@ function CustomDesignContent() {
                     // customText를 분석하여 영어/한글 이름 추출
                     const lines = customText.split('\n').map(line => line.trim()).filter(line => line.length > 0)
                     const firstLine = lines[0] || ''
-                    const secondLine = lines[1] || ''
                     
                     // 영어 이름 추출: 첫 번째 줄에서 영어 문자만 추출
                     let englishName = firstLine.replace(/[^a-zA-Z\s]/g, '').trim()
@@ -1029,20 +1046,12 @@ function CustomDesignContent() {
                       englishName = firstLine.trim()
                     }
                     
-                    // 한글 이름 추출: 두 번째 줄이 있으면 사용, 없으면 첫 번째 줄에서 한글만 추출
-                    let koreanName = secondLine
-                    if (!koreanName && firstLine) {
-                      // 첫 번째 줄에서 한글만 추출
-                      koreanName = firstLine.replace(/[^\u3131-\u3163\uac00-\ud7a3\s,]/g, '').trim()
-                    }
-                    
                     // 이름이 없으면 빈 문자열로 전달 (게임에서 Selpic 기본값 사용)
                     if (!englishName) englishName = ''
-                    if (!koreanName) koreanName = ''
                     
                     // 게임 URL 생성 (이름이 있으면 전달, 없으면 빈 문자열)
                     const userQuery = user?.id ? `&userId=${encodeURIComponent(user.id)}` : ''
-                    const gameUrl = `/tetris?en=${encodeURIComponent(englishName)}&ko=${encodeURIComponent(koreanName)}${userQuery}`
+                    const gameUrl = `/tetris?en=${encodeURIComponent(englishName)}${userQuery}`
                     router.push(gameUrl)
                   }}
                   className="w-full px-4 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg font-semibold hover:from-purple-700 hover:to-pink-700 transition-all shadow-lg hover:shadow-xl flex items-center justify-center gap-2 mb-3"
