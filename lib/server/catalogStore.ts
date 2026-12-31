@@ -41,7 +41,9 @@ function sanitizeCatalogProducts(products: CatalogProductRecord[]): CatalogProdu
   )
 }
 
-export async function readCatalogSnapshot(): Promise<CatalogFileShape> {
+export async function readCatalogSnapshot(
+  opts: { onRemoteError?: () => void } = {}
+): Promise<CatalogFileShape> {
   const client = getCatalogSupabaseClient()
   if (client) {
     try {
@@ -77,8 +79,10 @@ export async function readCatalogSnapshot(): Promise<CatalogFileShape> {
           }
         }
       }
+      if (error) opts.onRemoteError?.()
     } catch {
       // Fall through to file fallback for local/dev recovery.
+      opts.onRemoteError?.()
     }
   }
 

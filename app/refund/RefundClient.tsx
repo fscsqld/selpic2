@@ -4,7 +4,7 @@ import Header from '@/components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
 import { createPolicyContentGetter, REFUND_TITLE_ALIASES } from '@/lib/policyPageContent'
-import { pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
+import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 import {
   MARKET_S_HYGIENE_REFUND_BODY,
   MARKET_S_HYGIENE_REFUND_LIST,
@@ -21,11 +21,11 @@ export default function RefundClient({
 }: {
 	initialContent?: ContentItem[]
 }) {
-	const { getActiveContentBySection, _hasHydrated } = useContentStore()
+	const { getActiveContentBySection, _hasHydrated, siteConfigRemoteSynced } = useContentStore()
 
 	// Refund Policy 섹션의 콘텐츠 가져오기
 	const refundContent = pickStorefrontSectionContent(
-		_hasHydrated,
+		isStorefrontCmsLive(_hasHydrated, siteConfigRemoteSynced, Boolean(initialContent?.length)),
 		getActiveContentBySection('refund'),
 		initialContent
 	)

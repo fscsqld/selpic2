@@ -18,10 +18,14 @@ import { getStickersSubcategoryHref } from '@/lib/stickersSubcategoryHref'
 import { resolveCategoryHubHeroCopy } from '@/lib/marketSHeroCopy'
 import { useStorefrontProducts } from '@/lib/useStorefrontProducts'
 import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd'
+import { isStorefrontCmsLive } from '@/lib/storefrontSectionContent'
+import type { StickersHubCmsSnapshot } from '@/lib/stickersHubCms'
 
 const SubcategoryImageDisplay = ({ src, emoji, alt }: { src: string, emoji?: string, alt: string }) => {
-  const [actualSrc, setActualSrc] = useState<string>(src)
-  const [imageError, setImageError] = useState(false)
+  const initialSrc = (src || '').trim()
+  const usableSrc = initialSrc.startsWith('indexeddb://') ? '' : initialSrc
+  const [actualSrc, setActualSrc] = useState<string>(usableSrc)
+  const [imageError, setImageError] = useState(!usableSrc)
 
   useEffect(() => {
     const s = (src || '').trim()
@@ -53,21 +57,25 @@ const SubcategoryImageDisplay = ({ src, emoji, alt }: { src: string, emoji?: str
 export default function StickersHubClient({
   initialProducts = [],
   initialShippingOptions,
+  initialCms = null,
 }: {
   initialProducts?: Product[]
   initialShippingOptions?: MerchantShippingOptionLike[]
+  initialCms?: StickersHubCmsSnapshot | null
 }) {
   const { _hasHydrated, refreshProducts } = useStore()
   const products = useStorefrontProducts(initialProducts)
   const [isMounted, setIsMounted] = useState(false)
   const { 
     categoryHeroSlides: allCategoryHeroSlides, 
-    _hasHydrated: contentHydrated, 
+    _hasHydrated: storeHydrated, 
+    siteConfigRemoteSynced,
     getActiveCategoryHeroSlides,
     categoryItems,
     getActiveCategoryItems,
     subcategoryItems
   } = useContentStore()
+  const contentHydrated = isStorefrontCmsLive(storeHydrated, siteConfigRemoteSynced, Boolean(initialCms))
   
   // 클라이언트에서만 마운트 확인
   useEffect(() => {
@@ -117,6 +125,14 @@ export default function StickersHubClient({
   // 카테고리 정보 가져오기 (제목, 설명 등)
   const categoryInfo = React.useMemo(() => {
     if (!isMounted || !contentHydrated) {
+      const serverCategory = initialCms?.category
+      if (serverCategory) {
+        return {
+          title: `${serverCategory.emoji} ${serverCategory.title}`,
+          description: serverCategory.description || 'Express yourself with our premium sticker collection',
+          emoji: serverCategory.emoji || '🏷️'
+        }
+      }
       return {
         title: '🏷️ Stickers',
         description: 'Express yourself with our premium sticker collection',
@@ -130,7 +146,7 @@ export default function StickersHubClient({
       description: stickersCategory?.description || 'Express yourself with our premium sticker collection',
       emoji: stickersCategory?.emoji || '🏷️'
     }
-  }, [isMounted, contentHydrated, categoryItems, getActiveCategoryItems])
+  }, [isMounted, contentHydrated, categoryItems, getActiveCategoryItems, initialCms])
   
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedSubcategory, setSelectedSubcategory] = useState('All')
@@ -142,8 +158,7 @@ export default function StickersHubClient({
   // 카테고리별 Hero Slide 가져오기 (store 변경 감지)
     const categoryHeroSlides = React.useMemo(() => {
     if (!isMounted || !contentHydrated) {
-      console.log('⏳ Stickers page - isMounted:', isMounted, 'contentHydrated:', contentHydrated)
-      return []
+      return initialCms?.heroSlides ?? []
     }
     
     // allCategoryHeroSlides가 없거나 비어있으면 빈 배열 반환
@@ -190,7 +205,7 @@ export default function StickersHubClient({
     })
     
     return sortedSlides
-  }, [allCategoryHeroSlides, contentHydrated, isMounted])
+  }, [allCategoryHeroSlides, contentHydrated, isMounted, initialCms])
   
   // 🆕 현재 슬라이드 인덱스 상태 관리
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0)
@@ -243,8 +258,7 @@ export default function StickersHubClient({
   // subcategoryItems를 직접 구독하여 변경사항이 즉시 반영되도록 함
   const subcategoryCards = React.useMemo(() => {
     if (!isMounted || !contentHydrated) {
-      console.log('⏳ Subcategories not ready:', { isMounted, contentHydrated })
-      return []
+      return initialCms?.subcategories ?? []
     }
     
     console.log('📦 SubcategoryItems from store:', subcategoryItems.length, 'items')
@@ -260,7 +274,7 @@ export default function StickersHubClient({
     
     console.log('✅ Active subcategory cards:', filtered.length, filtered.map(s => s.title))
     return filtered
-  }, [isMounted, contentHydrated, subcategoryItems])
+  }, [isMounted, contentHydrated, subcategoryItems, initialCms])
   
   // 디버깅: subcategoryItems 변경 감지
   useEffect(() => {

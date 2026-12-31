@@ -83,6 +83,8 @@ export function buildStorefrontSitemapListingPaths(input: {
       if (!isActiveFlag(item.isActive)) continue
       const href = normalizePath(stickerHrefFromCms(item))
       if (!href.startsWith('/stickers/') || href === '/stickers') continue
+      // The customize tool is noindex even if a CMS card points at it.
+      if (href === '/stickers/customize') continue
       if (seen.has(href)) continue
       seen.add(href)
       const monthly = href === '/stickers/custom'

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { readCatalogProducts } from '@/lib/server/catalogStore'
 import { getPublicSiteUrl } from '@/lib/publicSiteUrl'
+import { buildProductMetaDescription } from '@/lib/seo/productSeo'
 
 const siteUrl = getPublicSiteUrl()
 
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const pageTitle = p ? `${p.name} | Selpic` : 'Product | Selpic'
   const description = p
-    ? (p.description || '').replace(/\s+/g, ' ').trim().slice(0, 160) || `${p.name} — Selpic`
+    ? buildProductMetaDescription(p)
     : 'View product details, pricing, and availability at Selpic.'
   const ogImage = absoluteImageUrl(p?.image)
 
@@ -49,7 +50,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description,
       ...(ogImage ? { images: [ogImage] } : {})
     },
-    robots: { index: true, follow: true }
+    // Unknown ids stay reachable for local admin previews but must not be indexed.
+    // An empty catalog means the read failed, so real products keep their index flag.
+    robots: { index: p ? p.hasDetailPage !== false : catalog.length === 0, follow: true }
   }
 }
 

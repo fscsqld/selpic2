@@ -43,7 +43,9 @@ import { resolveStorefrontImageSrc } from '@/lib/optimizeStorefrontImageUrl'
 import {
   isAuthorisedMarketSBrand,
   MARKET_S_AUTHORISED_BADGE_LABEL,
+  type MarketSAuthorisedBrand,
 } from '@/lib/marketSAuthorisedBrands'
+import { isStorefrontCmsLive } from '@/lib/storefrontSectionContent'
 import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd'
 
 // Market S 상품 타입 정의
@@ -140,12 +142,15 @@ export default function HotGoodsClient({
   initialHeroSlides = [],
   initialCategoryTitle = 'Market S',
   initialCategoryDescription = '',
+  initialAuthorisedBrands,
 }: {
   initialProducts?: Product[]
   initialShippingOptions?: MerchantShippingOptionLike[]
   initialHeroSlides?: CategoryHeroSlide[]
   initialCategoryTitle?: string
   initialCategoryDescription?: string
+  /** Present only when the server read live CMS. */
+  initialAuthorisedBrands?: MarketSAuthorisedBrand[]
 }) {
   const { products: storeProducts, addToCart } = useStore()
   const products = useStorefrontProducts(initialProducts)
@@ -178,11 +183,20 @@ export default function HotGoodsClient({
     getActiveContentBySection, 
     getActiveCategoryHeroSlides, 
     categoryHeroSlides: allCategoryHeroSlides,
-    _hasHydrated: contentHydrated,
+    _hasHydrated: storeHydrated,
+    siteConfigRemoteSynced,
     categoryItems,
     getActiveCategoryItems,
-    marketSAuthorisedBrands,
+    marketSAuthorisedBrands: storeAuthorisedBrands,
   } = useContentStore()
+  const contentHydrated = isStorefrontCmsLive(
+    storeHydrated,
+    siteConfigRemoteSynced,
+    Boolean(initialAuthorisedBrands) || initialHeroSlides.length > 0
+  )
+  const marketSAuthorisedBrands = contentHydrated
+    ? storeAuthorisedBrands
+    : initialAuthorisedBrands ?? storeAuthorisedBrands
   
   // 카테고리별 Hero Slide 가져오기
   const categoryHeroSlides = React.useMemo(() => {
@@ -441,7 +455,7 @@ export default function HotGoodsClient({
             </p>
             <div className="mt-8 text-left max-w-2xl mx-auto">
               <MarketSAuthorisedBrandsTrust
-                brands={contentHydrated ? marketSAuthorisedBrands : []}
+                brands={contentHydrated ? marketSAuthorisedBrands : initialAuthorisedBrands ?? []}
               />
             </div>
 
@@ -531,7 +545,7 @@ export default function HotGoodsClient({
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <MarketSAuthorisedBrandsTrust
-          brands={contentHydrated ? marketSAuthorisedBrands : []}
+          brands={contentHydrated ? marketSAuthorisedBrands : initialAuthorisedBrands ?? []}
           className="mb-8"
         />
 

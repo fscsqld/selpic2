@@ -7,7 +7,7 @@ import Header from '@/components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE, COMPANY_WEBSITE_URL } from '@/lib/companyLegal'
 import { createPolicyContentGetter, TERMS_TITLE_ALIASES } from '@/lib/policyPageContent'
-import { pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
+import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 import {
   migrateLegacyTermsDispatchContentItems,
   TERMS_ORDER_PROCESSING_ITEMS,
@@ -18,10 +18,10 @@ export default function TermsClient({
 }: {
   initialContent?: ContentItem[]
 }) {
-  const { getActiveContentBySection, _hasHydrated } = useContentStore()
+  const { getActiveContentBySection, _hasHydrated, siteConfigRemoteSynced } = useContentStore()
 
   const termsContent = migrateLegacyTermsDispatchContentItems(
-    pickStorefrontSectionContent(_hasHydrated, getActiveContentBySection('terms'), initialContent)
+    pickStorefrontSectionContent(isStorefrontCmsLive(_hasHydrated, siteConfigRemoteSynced, Boolean(initialContent?.length)), getActiveContentBySection('terms'), initialContent)
   )
 
   const getContent = createPolicyContentGetter(termsContent, TERMS_TITLE_ALIASES)

@@ -1,6 +1,7 @@
 import {
   getStickersSubcategoryHref,
   productMatchesStickersSubcategorySlug,
+  safeDecodeSlug,
   toStickersSubcategorySlug,
 } from './stickersSubcategoryHref'
 
@@ -88,7 +89,7 @@ const FALLBACK_COLLECTIONS: Record<
 }
 
 function titleFromSlug(slug: string): string {
-  const s = decodeURIComponent(slug || '')
+  const s = safeDecodeSlug(slug || '')
     .trim()
     .replace(/[-_]+/g, ' ')
   if (!s) return 'Sticker Collection'
@@ -129,7 +130,9 @@ export function resolveStickersCollection(
   items: StickersCollectionCmsRow[] | null | undefined
 ): ResolvedStickersCollection {
   const normalized = normalizeStickersCollectionSlug(slug)
-  const fallback = FALLBACK_COLLECTIONS[normalized]
+  const fallback = Object.prototype.hasOwnProperty.call(FALLBACK_COLLECTIONS, normalized)
+    ? FALLBACK_COLLECTIONS[normalized]
+    : undefined
   const row = findStickersCollectionCmsRow(normalized, items)
   const cmsAvailable = Array.isArray(items) && items.length > 0
   const title =
@@ -164,7 +167,9 @@ export function stickersCollectionDocumentTitle(collection: ResolvedStickersColl
 
 export function stickersCollectionMetaDescription(collection: ResolvedStickersCollection): string {
   if (collection.pageSubtitle) {
-    return `${collection.pageSubtitle} Shop ${collection.title} stickers and labels at Selpic across Australia.`
+    const subtitle = collection.pageSubtitle.trim()
+    const lead = /[.!?…]["'”’)]?$/.test(subtitle) ? subtitle : `${subtitle.replace(/[\s,;:–—-]+$/, '')}.`
+    return `${lead} Shop ${collection.title} stickers and labels at Selpic across Australia.`
   }
   return `Shop ${collection.title} stickers and labels at Selpic with quality print and personalization options across Australia.`
 }
@@ -175,6 +180,20 @@ export function shouldNoindexStickersCollection(
   items: StickersCollectionCmsRow[] | null | undefined
 ): boolean {
   return !resolveStickersCollection(slug, items).isActive
+}
+
+/** True only when live CMS and catalog both loaded and neither knows this slug. */
+export function isUnknownStickersCollection(
+  slug: string,
+  items: StickersCollectionCmsRow[] | null | undefined,
+  products: Array<{ category?: string; subcategory?: string }> | null | undefined
+): boolean {
+  if (!Array.isArray(items) || items.length === 0) return false
+  if (!Array.isArray(products) || products.length === 0) return false
+  if (resolveStickersCollection(slug, items).found) return false
+  return !products.some(
+    (p) => p.category === 'Stickers' && productMatchesStickersSubcategorySlug(p.subcategory, slug)
+  )
 }
 
 export function shouldNoindexCategoryHub(

@@ -1,7 +1,20 @@
 import { readStorefrontCatalogProducts } from '@/lib/server/readStorefrontCatalogProducts'
+import { readStorefrontCmsNav } from '@/lib/server/readStorefrontCmsSnapshot'
+import { findStickersCollectionCmsRow } from '@/lib/stickersCollectionSeo'
 import BasicStickersClient from './BasicStickersClient'
 
 export default async function BasicStickersPage() {
-  const initialProducts = await readStorefrontCatalogProducts()
-  return <BasicStickersClient initialProducts={initialProducts} />
+  const [initialProducts, nav] = await Promise.all([
+    readStorefrontCatalogProducts({ keepLastGood: true }),
+    readStorefrontCmsNav({ keepLastGood: true }),
+  ])
+  const row = findStickersCollectionCmsRow('basic', nav.subcategoryItems)
+  return (
+    <BasicStickersClient
+      initialProducts={initialProducts}
+      initialCollection={
+        row ? { pageTitle: row.pageTitle || '', pageSubtitle: row.pageSubtitle || '' } : null
+      }
+    />
+  )
 }

@@ -3,8 +3,11 @@ import { buildPublicMetadata } from '@/lib/seo'
 import { readStorefrontCmsNav } from '@/lib/server/readStorefrontCmsSnapshot'
 import { shouldNoindexCategoryHub } from '@/lib/stickersCollectionSeo'
 
+/** Refresh prerendered HTML hourly so crawlers see Admin edits without a deploy. */
+export const revalidate = 3600
+
 export async function generateMetadata(): Promise<Metadata> {
-  const nav = await readStorefrontCmsNav()
+  const nav = await readStorefrontCmsNav({ keepLastGood: true })
   return buildPublicMetadata({
     path: '/phone-cases',
     title: 'Custom Phone Cases',

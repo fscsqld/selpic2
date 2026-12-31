@@ -166,6 +166,11 @@ const nextConfig = {
           { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, private' },
         ],
       },
+      // JSON APIs opened to crawlers for rendering (lib/seo/crawlerRules.ts) must not be indexed.
+      ...['/api/catalog/public', '/api/media/public', '/api/community/public', '/api/products/:id/reviews'].map((source) => ({
+        source,
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex' }],
+      })),
       // Public catalog/site-config/media: Cache-Control comes from route handlers (SWR).
       // Do not override them with no-store here (PSI “efficient cache lifetimes”).
       {

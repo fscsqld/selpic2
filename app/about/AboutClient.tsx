@@ -2,7 +2,7 @@
 
 import Header from '../../components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
-import { pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
+import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 import { Package, Star, Heart, Users, Award, Globe, ArrowRight, Zap, Target, Shield } from 'lucide-react'
 import Link from 'next/link'
 import { COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
@@ -13,11 +13,11 @@ export default function AboutClient({
 }: {
   initialContent?: ContentItem[]
 }) {
-  const { getActiveContentBySection, _hasHydrated: contentHydrated } = useContentStore()
+  const { getActiveContentBySection, _hasHydrated: contentHydrated, siteConfigRemoteSynced } = useContentStore()
 
   // Load content for the About Us section.
   const aboutContent = pickStorefrontSectionContent(
-    contentHydrated,
+    isStorefrontCmsLive(contentHydrated, siteConfigRemoteSynced, Boolean(initialContent?.length)),
     getActiveContentBySection('about'),
     initialContent
   )

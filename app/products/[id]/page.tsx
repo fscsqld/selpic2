@@ -1,5 +1,6 @@
 import { readStorefrontCatalogProducts } from '@/lib/server/readStorefrontCatalogProducts'
 import { readJsonLdShippingOptions } from '@/lib/server/readJsonLdShippingOptions'
+import { buildProductBrowseLinks } from '@/lib/seo/productSeo'
 import ProductDetailClient from './ProductDetailClient'
 
 type Props = {
@@ -17,6 +18,7 @@ export default async function ProductDetailPage({ params }: Props) {
     <ProductDetailClient
       initialProduct={initialProduct}
       initialShippingOptions={initialShippingOptions}
+      browseLinks={buildProductBrowseLinks(initialProduct, catalog)}
     />
   )
 }

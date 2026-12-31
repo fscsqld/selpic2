@@ -7,14 +7,18 @@ import { useMemo, useState, useEffect } from 'react'
 import { sortProductsByCatalogPrice } from '@/lib/storefrontProductSort'
 import { useStorefrontProducts } from '@/lib/useStorefrontProducts'
 import type { Product } from '@/lib/store'
+import { isStorefrontCmsLive } from '@/lib/storefrontSectionContent'
 
 export default function BasicStickersClient({
   initialProducts = [],
+  initialCollection = null,
 }: {
   initialProducts?: Product[]
+  initialCollection?: { pageTitle: string; pageSubtitle: string } | null
 }) {
   const products = useStorefrontProducts(initialProducts)
-  const { subcategoryItems, _hasHydrated: contentHydrated } = useContentStore()
+  const { subcategoryItems, _hasHydrated: storeHydrated, siteConfigRemoteSynced } = useContentStore()
+  const contentHydrated = isStorefrontCmsLive(storeHydrated, siteConfigRemoteSynced, Boolean(initialCollection))
   const [isMounted, setIsMounted] = useState(false)
   
   useEffect(() => {
@@ -35,7 +39,7 @@ export default function BasicStickersClient({
   // Content Store에서 서브카테고리 정보 가져오기
   const subcategoryInfo = isMounted && contentHydrated
     ? subcategoryItems.find(item => item.linkUrl === '/stickers/basic')
-    : null
+    : initialCollection
 
   const pageTitle = subcategoryInfo?.pageTitle || '📝 Basic Stickers'
   const pageSubtitle = subcategoryInfo?.pageSubtitle || `High quality basic stickers. Made with premium materials for long-lasting use. (${basicStickers.length} products)`

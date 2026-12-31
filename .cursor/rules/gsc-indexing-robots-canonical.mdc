@@ -1,28 +1,51 @@
 ---
-description: GSC indexing — robots, canonicals, sitemap private URLs (learned 2026-09-27)
+description: GSC indexing — robots, crawler rendering, canonicals, sitemap, noindex (updated 2026-12-31)
 alwaysApply: false
 ---
 
-# Google Search Console indexing (learned 2026-09-27)
+# Google Search Console indexing (learned 2026-09-27, updated 2026-12-31)
 
-**Invariant:** Public shop URLs (home, stickers hubs/subcats, products, Market S, about/contact/legal) stay crawlable with **www** canonicals. Private/account/cart/checkout stay out of robots + sitemap. Parent layouts must **not** force child routes to inherit a hub-only canonical.
+**Invariant:** Google must see the same content, prices, images and links as a customer. Public shop URLs stay crawlable with **www** self-canonicals. Private, utility and unknown URLs stay out of the index and the sitemap. Guards live in `lib/seo/indexingGuards.test.ts`.
 
-## GSC buckets (owner mail ~Sep 2026)
+## How to read the report
 
-| Reason | Likely cause in this repo |
-|--------|---------------------------|
-| Alternate with proper canonical (~4) | `/stickers/*` subpages inherited `canonical: /stickers` from `stickers/layout.tsx` |
-| Blocked by robots.txt (~1) | Expected for `/admin` / `/api` / auth reset — expand private Disallows carefully |
-| Crawled – not indexed (~2) | Thin or low-value URLs still in sitemap (cart/checkout/login) or weak subcategory SEO |
+| Reason | Dec 28 2026 | Meaning |
+|---|---|---|
+| Page with redirect | 6 | Normally apex/http → www host redirects. Expected. |
+| Blocked by robots.txt | 5 (2 on Dec 25) | Private paths (password, login, cart…). Expected while they are private. |
+| Excluded by noindex | 1 | Customize tools, inactive collections. Expected. |
+| Discovered – currently not indexed | 43 (48 on Dec 25) | Google knows the URL but has not crawled it. First seen Dec 26 after the Dec 24 sitemap submit (62 URLs). A falling count is progress. |
+| Crawled – currently not indexed | 4 (2 on Dec 25) | Google's quality/priority choice. Check which URLs and their last crawl date. |
+| Soft 404, alternate canonical, duplicate canonical | 0 | Fixed. Keep it that way. |
+
+Ask for the example URLs and last crawl dates before calling a row a bug. "Validate fix" on intentional blocks or redirects only fails. The report lags deploys by days to weeks.
+
+## What broke (2026-12-31)
+
+1. `Disallow: /api/` also blocked `/api/storefront-media`, which serves every product image, plus gallery, reviews and community APIs. Googlebot rendered pages without images.
+2. Server CMS was in first HTML, but after hydration the client store replaced it with bundled defaults. Googlebot never syncs CMS, so it saw $8.10 shipping instead of $5.60, old policy copy, and links to inactive collections.
+3. `/`, hubs, policy pages and `sitemap.xml` were frozen at build time.
+4. `/stickers` had no collection links in first HTML; product pages had no crawlable links onward.
+5. Unknown product ids returned 200 + index; utility pages were indexable; 20 products shared a spec-line meta description.
 
 ## Do
 
-- `robots.ts`: Disallow admin/api/auth resets **and** cart/checkout/orders/profile/login/register/unsubscribe.
-- `sitemap.ts`: omit those private paths; keep product + category URLs.
-- Per-route `buildPublicMetadata({ path })` for sticker subcategories; hub metadata only on `/stickers` page layout segment.
-- `noindex` layouts for cart/checkout/account tooling if still reachable.
+- **Crawl rules** live in `lib/seo/crawlerRules.ts`. A new read-only API needed to render public content goes in `CRAWLER_RENDER_API_ALLOWS` **and** the `X-Robots-Tag` list in `next.config.js`.
+- **CMS on public pages:** read it on the server (`lib/server/readStorefrontCmsSnapshot.ts`) and switch to the store only when `isStorefrontCmsLive(hydrated, siteConfigRemoteSynced, hasServerCms)`. `_hasHydrated` alone is not enough.
+- **Content migrations** added to `normalizeRehydratedContentStoreState` must also run in `readStorefrontSectionContent`.
+- **Prerendered pages** that read CMS or catalog need `export const revalidate = 3600` and `{ keepLastGood: true }`, so a failed refresh keeps the last good copy.
+- **New routes** need their own metadata: `buildPublicMetadata` for public pages, `buildNoindexMetadata` for utility, test, token or personalised pages. Child routes must not inherit a parent canonical.
+- **Collections:** every fixed `/stickers/*` layout uses `shouldNoindexStickersCollection`. Unknown slugs 404 only when CMS and catalog both loaded.
+- **Unknown product ids** get noindex (the page stays reachable for local admin previews). An empty catalog is a read failure and must not noindex real products.
+- **Meta descriptions** for products come from `buildProductMetaDescription`.
+- **Sitemap** `lastModified` uses real edit dates only.
+- **Verify** by rendering with the blocked APIs unreachable and comparing H1, links, copy and JSON-LD shipping with a normal render. Checking first HTML alone misses this class of bug.
 
 ## Do not
 
-- Disallow `/stickers`, `/products`, `/hot-goods`, or `/`.
-- Put apex `selpic.com.au` in canonical/sitemap (use `www` via `getPublicSiteUrl`).
+- Open `/api/site-config/public` to crawlers; it carries promo codes and bank details.
+- Disallow `/stickers`, `/products`, `/hot-goods`, `/`, or the media proxy.
+- Block a noindex page in robots.txt when the goal is removal; Google must crawl it to see noindex.
+- Show sample/fake community posts, reviews or ratings in production.
+- Link public pages to `/admin`.
+- Put apex `selpic.com.au` in canonicals, sitemap or redirect targets.

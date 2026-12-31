@@ -5,18 +5,18 @@ import Header from '@/components/Header'
 import { useContentStore, type ContentItem } from '@/lib/contentStore'
 import { COMPANY_CONTACT, COMPANY_LEGAL_LINE } from '@/lib/companyLegal'
 import { createPolicyContentGetter, PRIVACY_TITLE_ALIASES } from '@/lib/policyPageContent'
-import { pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
+import { isStorefrontCmsLive, pickStorefrontSectionContent } from '@/lib/storefrontSectionContent'
 
 export default function PrivacyClient({
   initialContent = [],
 }: {
   initialContent?: ContentItem[]
 }) {
-  const { getActiveContentBySection, _hasHydrated } = useContentStore()
+  const { getActiveContentBySection, _hasHydrated, siteConfigRemoteSynced } = useContentStore()
 
   // Privacy Policy 섹션의 콘텐츠 가져오기
   const privacyContent = pickStorefrontSectionContent(
-    _hasHydrated,
+    isStorefrontCmsLive(_hasHydrated, siteConfigRemoteSynced, Boolean(initialContent?.length)),
     getActiveContentBySection('privacy'),
     initialContent
   )

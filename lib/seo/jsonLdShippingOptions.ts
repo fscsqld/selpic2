@@ -2,7 +2,8 @@ import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd
 
 /**
  * First HTML / first paint must use the server CMS list so Google sees Admin prices.
- * After mount, follow the live content store.
+ * Follow the client store only after it has synced with remote CMS; before that it holds
+ * bundled default prices, and crawlers never sync.
  */
 export function pickJsonLdShippingOptions(
   mounted: boolean,

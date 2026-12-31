@@ -54,12 +54,13 @@ export default function SeoProductJsonLd({
   initialShippingOptions?: MerchantShippingOptionLike[]
 }) {
   const storeShippingOptions = useContentStore((s) => s.shippingOptions)
+  const siteConfigRemoteSynced = useContentStore((s) => s.siteConfigRemoteSynced)
   const [mounted, setMounted] = useState(false)
   useEffect(() => {
     setMounted(true)
   }, [])
   const shippingOptions = pickJsonLdShippingOptions(
-    mounted,
+    mounted && siteConfigRemoteSynced,
     storeShippingOptions,
     initialShippingOptions
   )

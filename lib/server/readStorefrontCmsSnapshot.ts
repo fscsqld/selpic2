@@ -15,6 +15,13 @@ import {
   selectHotGoodsHubCms,
   type HotGoodsHubCmsSnapshot,
 } from '@/lib/hotGoodsHubCms'
+import { migrateMarketSRefundPolicyContentItems } from '@/lib/policyPageContent'
+import {
+  ensureMarketSAuthorisedBrands,
+  type MarketSAuthorisedBrand,
+} from '@/lib/marketSAuthorisedBrands'
+import { selectStickersHubCms, type StickersHubCmsSnapshot } from '@/lib/stickersHubCms'
+import { keepLastGoodRender } from '@/lib/seo/revalidationGuard'
 
 let cmsSnapshotAnonClient: SupabaseClient | null = null
 
@@ -31,31 +38,36 @@ function getCmsSnapshotClient(): SupabaseClient | null {
   return cmsSnapshotAnonClient
 }
 
-async function readStorefrontCmsValue(): Promise<Record<string, unknown> | null> {
+type ReadOpts = { keepLastGood?: boolean }
+
+async function readStorefrontCmsValue(opts: ReadOpts = {}): Promise<Record<string, unknown> | null> {
   const client = getCmsSnapshotClient()
   if (!client) return null
+  let failed = false
   try {
     const { data, error } = await client
       .from('site_configs')
       .select('value')
       .eq('config_key', STOREFRONT_CMS_CONFIG_KEY)
       .maybeSingle()
-    if (error || !data) return null
-    return unwrapSiteConfigValue(data.value)
+    if (!error) return data ? unwrapSiteConfigValue(data.value) : null
+    failed = true
   } catch {
-    return null
+    failed = true
   }
+  if (failed && opts.keepLastGood) keepLastGoodRender('CMS')
+  return null
 }
 
 function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : []
 }
 
-export async function readStorefrontCmsNav(): Promise<{
+export async function readStorefrontCmsNav(opts: ReadOpts = {}): Promise<{
   subcategoryItems: StickersCollectionCmsRow[]
   categoryItems: CategoryHubSnapshot[]
 }> {
-  const obj = await readStorefrontCmsValue()
+  const obj = await readStorefrontCmsValue(opts)
   return {
     subcategoryItems: asArray<StickersCollectionCmsRow>(obj?.subcategoryItems),
     categoryItems: asArray<CategoryHubSnapshot>(obj?.categoryItems),
@@ -71,10 +83,12 @@ export type CategoryHubSnapshot = {
 export async function readStorefrontSectionContent(
   section: ContentItem['section']
 ): Promise<ContentItem[]> {
-  const obj = await readStorefrontCmsValue()
+  const obj = await readStorefrontCmsValue({ keepLastGood: true })
   return migrateLegacyTermsDispatchContentItems(
     migrateLegacyContactHoursContentItems(
-      migrateMarketSNamingContentItems(asArray<ContentItem>(obj?.contentItems))
+      migrateMarketSNamingContentItems(
+        migrateMarketSRefundPolicyContentItems(asArray<ContentItem>(obj?.contentItems))
+      )
     )
   )
     .filter((item) => item && item.section === section && item.isActive)
@@ -82,7 +96,7 @@ export async function readStorefrontSectionContent(
 }
 
 export async function readStorefrontHomeCmsSnapshot(): Promise<StorefrontHomeCmsSnapshot | null> {
-  const obj = await readStorefrontCmsValue()
+  const obj = await readStorefrontCmsValue({ keepLastGood: true })
   if (!obj) return null
   const snapshot: StorefrontHomeCmsSnapshot = {
     contentItems: migrateMarketSNamingContentItems(asArray<ContentItem>(obj.contentItems)),
@@ -105,9 +119,23 @@ export async function readStorefrontHomeCmsSnapshot(): Promise<StorefrontHomeCms
 
 /** Market S hub hero copy for /hot-goods first HTML. Does not read homepage heroSlides. */
 export async function readStorefrontHotGoodsHubCms(): Promise<HotGoodsHubCmsSnapshot> {
-  const obj = await readStorefrontCmsValue()
-  return selectHotGoodsHubCms({
+  const obj = await readStorefrontCmsValue({ keepLastGood: true })
+  const snapshot = selectHotGoodsHubCms({
     categoryHeroSlides: obj?.categoryHeroSlides,
     categoryItems: obj?.categoryItems,
   })
+  if (!obj) return snapshot
+  const brands = obj.marketSAuthorisedBrands
+  return {
+    ...snapshot,
+    authorisedBrands: ensureMarketSAuthorisedBrands(
+      Array.isArray(brands) ? (brands as MarketSAuthorisedBrand[]) : undefined,
+      Object.prototype.hasOwnProperty.call(obj, 'marketSAuthorisedBrands')
+    ),
+  }
+}
+
+/** Stickers hub hero + active collection cards for /stickers first HTML. */
+export async function readStorefrontStickersHubCms(): Promise<StickersHubCmsSnapshot | null> {
+  return selectStickersHubCms(await readStorefrontCmsValue({ keepLastGood: true }))
 }

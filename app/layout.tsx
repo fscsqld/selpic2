@@ -4,6 +4,7 @@ import './globals.css'
 import { COMPANY_CONTACT, COMPANY_LEGAL } from '@/lib/companyLegal'
 import { getPublicSiteUrl } from '@/lib/publicSiteUrl'
 import { buildOrganizationMerchantReturnPolicy } from '@/lib/seo/merchantListingJsonLd'
+import { buildOrganizationPostalAddress } from '@/lib/seo/organizationAddress'
 import ClientSwCacheReset from '@/components/ClientSwCacheReset'
 
 const inter = Inter({ subsets: ['latin'], display: 'swap', preload: true })
@@ -111,11 +112,7 @@ export default function RootLayout({
     name: COMPANY_LEGAL.companyName,
     url: siteUrl,
     email: COMPANY_CONTACT.email,
-    address: {
-      '@type': 'PostalAddress',
-      streetAddress: COMPANY_CONTACT.address,
-      addressCountry: 'AU'
-    },
+    address: buildOrganizationPostalAddress(COMPANY_CONTACT.address),
     hasMerchantReturnPolicy: buildOrganizationMerchantReturnPolicy(siteUrl)
   }
   const websiteJsonLd = {

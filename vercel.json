@@ -22,7 +22,7 @@
     {
       "source": "/:path*",
       "has": [{ "type": "host", "value": "selpic2.vercel.app" }],
-      "destination": "https://selpic.com.au/:path*",
+      "destination": "https://www.selpic.com.au/:path*",
       "permanent": true
     }
   ]

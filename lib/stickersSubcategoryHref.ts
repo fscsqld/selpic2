@@ -2,8 +2,17 @@
  * Normalize sticker subcategory CMS linkUrl / title → storefront href.
  * Shared by /stickers cards and Header search (handles missing leading `/`).
  */
+/** A stray "%" in a URL or CMS title must not throw. */
+export function safeDecodeSlug(value: string): string {
+  try {
+    return decodeURIComponent(value || '')
+  } catch {
+    return value || ''
+  }
+}
+
 export function toStickersSubcategorySlug(value: string): string {
-  return decodeURIComponent(value || '')
+  return safeDecodeSlug(value || '')
     .trim()
     .toLowerCase()
     .replace(/&/g, ' and ')

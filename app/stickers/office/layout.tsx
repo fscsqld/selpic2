@@ -4,7 +4,7 @@ import { readStorefrontCmsNav } from '@/lib/server/readStorefrontCmsSnapshot'
 import { shouldNoindexStickersCollection } from '@/lib/stickersCollectionSeo'
 
 export async function generateMetadata(): Promise<Metadata> {
-  const nav = await readStorefrontCmsNav()
+  const nav = await readStorefrontCmsNav({ keepLastGood: true })
   return buildPublicMetadata({
     path: '/stickers/office',
     title: 'Office Stickers & Labels',

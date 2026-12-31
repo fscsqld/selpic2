@@ -10,7 +10,8 @@ import { useParams, notFound } from 'next/navigation'
 import ProductCard from '@/components/ProductCard'
 import { useStorefrontProducts } from '@/lib/useStorefrontProducts'
 import type { Product } from '@/lib/store'
-import { productMatchesStickersSubcategorySlug } from '@/lib/stickersSubcategoryHref'
+import { productMatchesStickersSubcategorySlug, toStickersSubcategorySlug } from '@/lib/stickersSubcategoryHref'
+import { isStorefrontCmsLive } from '@/lib/storefrontSectionContent'
 import type { ResolvedStickersCollection } from '@/lib/stickersCollectionSeo'
 
 const ProductImage = ({ src, alt, className }: { 
@@ -57,15 +58,18 @@ const ProductImage = ({ src, alt, className }: {
 export default function SubcategoryStickersClient({
   initialProducts = [],
   initialCollection = null,
+  hasServerCms = false,
 }: {
   initialProducts?: Product[]
   initialCollection?: ResolvedStickersCollection | null
+  hasServerCms?: boolean
 }) {
   const params = useParams()
   const subcategorySlug = params?.subcategory as string
   const { _hasHydrated, refreshProducts } = useStore()
   const products = useStorefrontProducts(initialProducts)
-  const { subcategoryItems, _hasHydrated: contentHydrated } = useContentStore()
+  const { subcategoryItems, _hasHydrated: storeHydrated, siteConfigRemoteSynced } = useContentStore()
+  const contentHydrated = isStorefrontCmsLive(storeHydrated, siteConfigRemoteSynced, hasServerCms)
   const [isMounted, setIsMounted] = useState(false)
   
   useEffect(() => {
@@ -80,14 +84,7 @@ export default function SubcategoryStickersClient({
     }
   }, [_hasHydrated, refreshProducts])
 
-  const normalizeString = (str: string) => {
-    return decodeURIComponent(str || '')
-      .trim()
-      .toLowerCase()
-      .replace(/&/g, ' and ')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-  }
+  const normalizeString = toStickersSubcategorySlug
 
   const requestedSlug = normalizeString(subcategorySlug)
 
@@ -195,14 +192,11 @@ export default function SubcategoryStickersClient({
         ) : (
           <div className="text-center py-12 bg-white rounded-lg shadow-sm border border-gray-200">
             <p className="text-gray-500 text-lg mb-2">No products available in this subcategory.</p>
-            <p className="text-gray-400 text-sm">
-              Products will appear here when they are registered with the "{subcategoryInfo?.title || subcategorySlug}" subcategory.
-            </p>
             <Link 
-              href="/admin/products"
+              href="/stickers"
               className="inline-block mt-4 text-blue-600 hover:text-blue-800 text-sm font-medium"
             >
-              Go to Product Management →
+              Browse all stickers →
             </Link>
           </div>
         )}

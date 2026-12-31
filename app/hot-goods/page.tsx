@@ -3,9 +3,12 @@ import { readJsonLdShippingOptions } from '@/lib/server/readJsonLdShippingOption
 import { readStorefrontHotGoodsHubCms } from '@/lib/server/readStorefrontCmsSnapshot'
 import HotGoodsClient from './HotGoodsClient'
 
+/** Refresh prerendered HTML hourly so crawlers see Admin edits without a deploy. */
+export const revalidate = 3600
+
 export default async function HotGoodsPage() {
   const [initialProducts, initialShippingOptions, initialHubCms] = await Promise.all([
-    readStorefrontCatalogProducts(),
+    readStorefrontCatalogProducts({ keepLastGood: true }),
     readJsonLdShippingOptions(),
     readStorefrontHotGoodsHubCms(),
   ])
@@ -16,6 +19,7 @@ export default async function HotGoodsPage() {
       initialHeroSlides={initialHubCms.heroSlides}
       initialCategoryTitle={initialHubCms.categoryTitle}
       initialCategoryDescription={initialHubCms.categoryDescription}
+      initialAuthorisedBrands={initialHubCms.authorisedBrands}
     />
   )
 }

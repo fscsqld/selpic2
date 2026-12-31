@@ -235,6 +235,7 @@ export default function CommunityPage() {
   const [categories, setCategories] = useState<CommunityCategory[]>([])
   /** When true, posts/categories round-trip Supabase instead of localStorage. */
   const [useRemoteCommunity, setUseRemoteCommunity] = useState(false)
+  const [communityLoadFailed, setCommunityLoadFailed] = useState(false)
   const [legalTermsOpen, setLegalTermsOpen] = useState(false)
 
   // 사용자 정보 실시간 업데이트 감지
@@ -389,6 +390,13 @@ export default function CommunityPage() {
         /* fall back */
       }
       if (cancelled) return
+      // Sample posts have invented authors and likes; only local development may show them.
+      if (process.env.NODE_ENV === 'production') {
+        setCategories(defaultCategories)
+        setUseRemoteCommunity(true)
+        setCommunityLoadFailed(true)
+        return
+      }
       loadLocalCategoriesAndPosts()
     })()
 
@@ -1234,7 +1242,12 @@ export default function CommunityPage() {
             ))}
           </div>
 
-          {filteredPosts.length === 0 && (
+          {communityLoadFailed ? (
+            <div className="text-center py-16 px-4">
+              <h3 className="text-lg font-bold text-gray-900 mb-2">Community posts are unavailable right now</h3>
+              <p className="text-sm text-gray-600">Please refresh the page in a moment.</p>
+            </div>
+          ) : filteredPosts.length === 0 && (
             <div className="text-center py-16 px-4">
               <div className="max-w-md mx-auto rounded-3xl bg-gradient-to-br from-violet-50 via-white to-sky-50 border border-purple-100/80 p-10 shadow-inner">
                 {searchEmptyBoard && (

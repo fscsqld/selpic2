@@ -12,6 +12,11 @@ type PublicSeoInput = {
   robots?: { index: boolean; follow?: boolean }
 }
 
+/** Utility, test, and token pages: crawlable so Google can see the noindex. */
+export function buildNoindexMetadata(path: string, title: string, description: string): Metadata {
+  return buildPublicMetadata({ path, title, description, robots: { index: false, follow: false } })
+}
+
 export function buildPublicMetadata(input: PublicSeoInput): Metadata {
   const canonical = `${SITE_URL}${input.path.startsWith('/') ? input.path : `/${input.path}`}`
   const title = `${input.title} | Selpic`

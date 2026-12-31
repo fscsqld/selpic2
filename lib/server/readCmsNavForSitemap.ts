@@ -7,6 +7,8 @@ import { STOREFRONT_CMS_CONFIG_KEY } from '@/lib/siteConfigConstants'
 import { unwrapSiteConfigValue } from '@/lib/siteConfigWritePayload'
 import type { CmsSitemapCategory, CmsSitemapSubcategory } from '@/lib/storefrontSitemapPaths'
 
+import { keepLastGoodRender } from '@/lib/seo/revalidationGuard'
+
 let cmsSitemapAnonClient: SupabaseClient | null = null
 
 function getCmsSitemapClient(): SupabaseClient | null {
@@ -30,13 +32,15 @@ export async function readCmsNavForSitemap(): Promise<{
   if (!client) {
     return { subcategoryItems: [], categoryItems: [] }
   }
+  let failed = false
   try {
     const { data, error } = await client
       .from('site_configs')
       .select('value')
       .eq('config_key', STOREFRONT_CMS_CONFIG_KEY)
       .maybeSingle()
-    if (error || !data) {
+    if (error) throw error
+    if (!data) {
       return { subcategoryItems: [], categoryItems: [] }
     }
     const obj = unwrapSiteConfigValue(data.value)
@@ -48,6 +52,8 @@ export async function readCmsNavForSitemap(): Promise<{
       : []
     return { subcategoryItems, categoryItems }
   } catch {
-    return { subcategoryItems: [], categoryItems: [] }
+    failed = true
   }
+  if (failed) keepLastGoodRender('sitemap CMS')
+  return { subcategoryItems: [], categoryItems: [] }
 }

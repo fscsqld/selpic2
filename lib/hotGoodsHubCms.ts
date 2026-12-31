@@ -1,9 +1,12 @@
 import type { CategoryHeroSlide, CategoryItem } from '@/lib/contentStore'
+import type { MarketSAuthorisedBrand } from '@/lib/marketSAuthorisedBrands'
 
 export type HotGoodsHubCmsSnapshot = {
   heroSlides: CategoryHeroSlide[]
   categoryTitle: string
   categoryDescription: string
+  /** Set by the server reader only when live CMS was read. */
+  authorisedBrands?: MarketSAuthorisedBrand[]
 }
 
 function asObjectArray(value: unknown): Record<string, unknown>[] {

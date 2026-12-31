@@ -39,6 +39,7 @@ import {
 import MarketSPreorderCountdown from '@/components/market-s/MarketSPreorderCountdown'
 import { useContentStore } from '@/lib/contentStore'
 import type { MerchantShippingOptionLike } from '@/lib/seo/merchantListingJsonLd'
+import type { ProductBrowseLink } from '@/lib/seo/productSeo'
 import {
   findAuthorisedMarketSBrand,
   MARKET_S_AUTHORISED_BADGE_LABEL,
@@ -47,9 +48,11 @@ import {
 export default function ProductDetailClient({
   initialProduct = null,
   initialShippingOptions,
+  browseLinks,
 }: {
   initialProduct?: Product | null
   initialShippingOptions?: MerchantShippingOptionLike[]
+  browseLinks?: { hub: ProductBrowseLink | null; related: ProductBrowseLink[] }
 }) {
   const params = useParams<{ id: string }>()
   const router = useRouter()
@@ -671,6 +674,34 @@ export default function ProductDetailClient({
         </div>
 
         {productId ? <ProductReviewsSection productId={productId} /> : null}
+
+        {browseLinks && (browseLinks.hub || browseLinks.related.length > 0) ? (
+          <nav aria-label="More products" className="mt-10 border-t border-gray-200 pt-6">
+            {browseLinks.related.length > 0 ? (
+              <>
+                <h2 className="text-lg font-semibold text-gray-900 mb-3">You may also like</h2>
+                <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 mb-4">
+                  {browseLinks.related.map((link) => (
+                    <li key={link.href}>
+                      <Link
+                        href={link.href}
+                        prefetch={false}
+                        className="block h-full rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 hover:border-gray-400 hover:text-gray-900"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {browseLinks.hub ? (
+              <Link href={browseLinks.hub.href} className="text-sm font-medium text-blue-700 hover:underline">
+                Browse all {browseLinks.hub.label} →
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
       </div>
     </div>
   )
