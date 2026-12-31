@@ -1,11 +1,17 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Edit, Trash2, Tag, X, Eye, EyeOff, Calendar, Percent, DollarSign, Users, ShoppingCart, Clock, Gamepad2, RefreshCw } from 'lucide-react'
+import { Plus, Edit, Trash2, Tag, X, Eye, EyeOff, Calendar, Percent, DollarSign, Users, ShoppingCart, Clock, Gamepad2, RefreshCw, ChevronDown, ChevronUp, Search } from 'lucide-react'
 import { useContentStore, PromoCode } from '@/lib/contentStore'
 import { useStore } from '@/lib/store'
 import { findDuplicatePromoCode } from '@/lib/checkout/checkoutAdminGuards'
 import { effectivePromoUsageCount } from '@/lib/checkout/promoCheckoutDiscount'
+import { logAdminActivity } from '@/lib/logAdminActivity'
+import {
+  filterGamePromoAdminRows,
+  gamePromoAdminRowIsUnused,
+  type GamePromoAdminRow,
+} from '@/lib/gamePromoAdminList'
 import {
   brisbaneTodayInputValue,
   formatWindowDate,
@@ -36,24 +42,20 @@ export default function PromoCodeManager() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<PromoCode | null>(null)
 
-  type TetrisPromoRow = {
-    id: string
-    code: string
-    source: string
-    score: number | null
-    level: number | null
-    client_ip: string | null
-    created_at: string
-  }
-  const [tetrisRows, setTetrisRows] = useState<TetrisPromoRow[]>([])
+  const [tetrisRows, setTetrisRows] = useState<GamePromoAdminRow[]>([])
   const [tetrisLoading, setTetrisLoading] = useState(false)
   const [tetrisError, setTetrisError] = useState<string | null>(null)
+  const [tetrisOpen, setTetrisOpen] = useState(false)
+  const [tetrisQuery, setTetrisQuery] = useState('')
+  const [tetrisDeleting, setTetrisDeleting] = useState<string | null>(null)
 
-  const loadTetrisServerLog = async () => {
+  const loadTetrisServerLog = async (query = tetrisQuery) => {
     setTetrisLoading(true)
     setTetrisError(null)
     try {
-      const res = await fetch('/api/admin/game-promo-codes?limit=200', {
+      const params = new URLSearchParams({ limit: '200' })
+      if (query.trim()) params.set('q', query.trim())
+      const res = await fetch(`/api/admin/game-promo-codes?${params.toString()}`, {
         cache: 'no-store',
         credentials: 'include',
       })
@@ -75,6 +77,44 @@ export default function PromoCodeManager() {
       setTetrisError('Network error')
     } finally {
       setTetrisLoading(false)
+    }
+  }
+
+  const deleteUnusedGamePromo = async (code: string) => {
+    if (!confirm(`Delete unused reward code ${code}? It will stop working at checkout.`)) return
+    setTetrisDeleting(code)
+    setTetrisError(null)
+    try {
+      const res = await fetch('/api/admin/game-promo-codes', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.ok) {
+        setTetrisError(
+          typeof data?.details === 'string'
+            ? data.details
+            : typeof data?.error === 'string'
+              ? data.error
+              : 'Failed to delete unused reward code'
+        )
+        return
+      }
+      logAdminActivity({
+        action: 'promo_code_deleted',
+        target: code,
+        field: 'game_promo_registrations',
+        oldValue: code,
+        newValue: null,
+        description: `Deleted unused Name Match reward code ${code}`,
+      })
+      await loadTetrisServerLog()
+    } catch {
+      setTetrisError('Network error')
+    } finally {
+      setTetrisDeleting(null)
     }
   }
 
@@ -226,20 +266,35 @@ export default function PromoCodeManager() {
         </div>
       </div>
 
-      {/* Tetris final-level codes: server log (Supabase) — independent of CMS promo list */}
+      {/* Name Match reward codes: server log (Supabase) — independent of CMS promo list */}
       <div className="bg-slate-50 rounded-lg border border-slate-200 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTetrisOpen((open) => !open)}
+            className="flex items-center gap-2 text-left"
+            aria-expanded={tetrisOpen}
+          >
             <Gamepad2 className="w-5 h-5 text-purple-600" aria-hidden />
             <div>
-              <h3 className="text-sm font-semibold text-gray-900">Tetris reward codes (server log)</h3>
+              <h3 className="text-sm font-semibold text-gray-900">
+                Name Match reward codes (server log)
+                <span className="ml-2 font-normal text-gray-500">
+                  {tetrisLoading ? 'Loading…' : `${tetrisRows.length} code${tetrisRows.length === 1 ? '' : 's'}`}
+                </span>
+              </h3>
               <p className="text-xs text-gray-600 mt-0.5">
-                Codes issued when a player clears level 5 are logged here after the storefront syncs them. Run{' '}
-                <code className="text-xs bg-white px-1 rounded border">docs/game-promo-codes-supabase.sql</code> in
-                Supabase if this section shows an error.
+                {tetrisOpen
+                  ? 'Search issued codes, or delete unused test codes. Used codes stay locked. Run docs/game-promo-codes-supabase.sql if delete asks for a schema update.'
+                  : 'Collapsed by default. Expand to search or delete unused test codes.'}
               </p>
             </div>
-          </div>
+            {tetrisOpen ? (
+              <ChevronUp className="w-4 h-4 text-gray-500" aria-hidden />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-gray-500" aria-hidden />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => void loadTetrisServerLog()}
@@ -253,34 +308,87 @@ export default function PromoCodeManager() {
         {tetrisError && (
           <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">{tetrisError}</p>
         )}
-        {!tetrisError && tetrisRows.length === 0 && !tetrisLoading && (
-          <p className="text-sm text-gray-500">No rows yet, or Supabase is not configured.</p>
-        )}
-        {tetrisRows.length > 0 && (
-          <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-            <table className="min-w-full text-sm">
-              <thead className="bg-slate-100 text-left text-xs font-semibold text-gray-700 uppercase tracking-wide">
-                <tr>
-                  <th className="px-3 py-2">Code</th>
-                  <th className="px-3 py-2">Level</th>
-                  <th className="px-3 py-2">Score</th>
-                  <th className="px-3 py-2">Issued (UTC)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tetrisRows.map((row) => (
-                  <tr key={row.id} className="border-t border-slate-100 hover:bg-slate-50/80">
-                    <td className="px-3 py-2 font-mono font-medium text-gray-900">{row.code}</td>
-                    <td className="px-3 py-2 text-gray-700">{row.level ?? '—'}</td>
-                    <td className="px-3 py-2 text-gray-700">{row.score ?? '—'}</td>
-                    <td className="px-3 py-2 text-gray-600 whitespace-nowrap">
-                      {row.created_at ? new Date(row.created_at).toISOString().slice(0, 19).replace('T', ' ') : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        {tetrisOpen && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="relative flex-1 min-w-[220px]">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden />
+                <input
+                  type="search"
+                  value={tetrisQuery}
+                  onChange={(e) => setTetrisQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      void loadTetrisServerLog(tetrisQuery)
+                    }
+                  }}
+                  placeholder="Search reward code"
+                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => void loadTetrisServerLog(tetrisQuery)}
+                className="px-3 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-100"
+              >
+                Search
+              </button>
+            </div>
+            {!tetrisError && filterGamePromoAdminRows(tetrisRows, tetrisQuery).length === 0 && !tetrisLoading && (
+              <p className="text-sm text-gray-500">
+                {tetrisQuery.trim() ? 'No matching reward codes.' : 'No rows yet, or Supabase is not configured.'}
+              </p>
+            )}
+            {filterGamePromoAdminRows(tetrisRows, tetrisQuery).length > 0 && (
+              <div className="overflow-x-auto max-h-80 rounded-md border border-slate-200 bg-white">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-slate-100 text-left text-xs font-semibold text-gray-700 uppercase tracking-wide sticky top-0">
+                    <tr>
+                      <th className="px-3 py-2">Code</th>
+                      <th className="px-3 py-2">Level</th>
+                      <th className="px-3 py-2">Score</th>
+                      <th className="px-3 py-2">Account</th>
+                      <th className="px-3 py-2">Usage</th>
+                      <th className="px-3 py-2">Issued (UTC)</th>
+                      <th className="px-3 py-2">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filterGamePromoAdminRows(tetrisRows, tetrisQuery).map((row) => {
+                      const unused = gamePromoAdminRowIsUnused(row)
+                      return (
+                        <tr key={row.id} className="border-t border-slate-100 hover:bg-slate-50/80">
+                          <td className="px-3 py-2 font-mono font-medium text-gray-900">{row.code}</td>
+                          <td className="px-3 py-2 text-gray-700">{row.level ?? '—'}</td>
+                          <td className="px-3 py-2 text-gray-700">{row.score ?? '—'}</td>
+                          <td className="px-3 py-2 text-gray-700">{row.signedIn ? 'Signed in' : 'Guest'}</td>
+                          <td className="px-3 py-2 text-gray-700">
+                            {row.usageKnown === false ? 'Unknown' : unused ? 'Unused' : `Used ${row.usageCount || 0}`}
+                          </td>
+                          <td className="px-3 py-2 text-gray-600 whitespace-nowrap">
+                            {row.created_at ? new Date(row.created_at).toISOString().slice(0, 19).replace('T', ' ') : '—'}
+                          </td>
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => void deleteUnusedGamePromo(row.code)}
+                              disabled={!unused || tetrisDeleting === row.code}
+                              title={unused ? 'Delete unused test code' : 'Used codes cannot be deleted'}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden />
+                              {tetrisDeleting === row.code ? 'Deleting…' : 'Delete unused'}
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </div>
 

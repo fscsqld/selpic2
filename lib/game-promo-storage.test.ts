@@ -19,4 +19,12 @@ describe('game promo wallet merge', () => {
     )
     expect(merged.map((entry) => entry.code)).toEqual(['SELPIC-GAME-XYZ789'])
   })
+
+  it('lets the server wallet replace a revoked local code', () => {
+    const merged = mergeGamePromoEntries(
+      [],
+      [{ code: 'SELPIC-GAME-NEW111', date: '2026-12-31T00:00:00.000Z', source: 'game_level_5' }]
+    )
+    expect(merged.map((entry) => entry.code)).toEqual(['SELPIC-GAME-NEW111'])
+  })
 })

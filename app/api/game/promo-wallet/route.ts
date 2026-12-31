@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 
+import { gamePromoMissingRevokedColumn } from '@/lib/gamePromoAdminList'
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import { getSupabaseSessionUser } from '@/lib/supabase/requireSupabaseAdmin'
 
@@ -15,13 +16,23 @@ export async function GET() {
 
   try {
     const admin = getSupabaseAdmin()
-    const { data, error } = await admin
-      .from('game_promo_registrations')
-      .select('code,source,score,level,created_at')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(20)
+    const run = (withRevokedFilter: boolean) => {
+      let builder = admin
+        .from('game_promo_registrations')
+        .select('code,source,score,level,created_at')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(20)
+      if (withRevokedFilter) builder = builder.is('revoked_at', null)
+      return builder
+    }
 
+    let result = await run(true)
+    if (result.error && gamePromoMissingRevokedColumn(result.error.message)) {
+      result = await run(false)
+    }
+
+    const { data, error } = result
     if (error) {
       const msg = error.message || ''
       if (msg.includes('user_id') || msg.includes('does not exist') || msg.includes('schema cache')) {

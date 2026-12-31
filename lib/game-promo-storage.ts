@@ -113,6 +113,84 @@ export function mergeGamePromoEntries(a: GamePromoEntry[], b: GamePromoEntry[]):
   return mergeByCode(a, b)
 }
 
+async function lookupRegisteredGamePromo(code: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/game/promo-lookup?code=${encodeURIComponent(code)}`, {
+      credentials: 'same-origin',
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+async function registerLocalGamePromo(entry: GamePromoEntry): Promise<{
+  ok: boolean
+  revoked: boolean
+  code: string
+}> {
+  try {
+    const registerRes = await fetch('/api/game/promo-register', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: entry.code,
+        source: entry.source || GAME_LEVEL_5_REWARD.source,
+        score: entry.score,
+        level: entry.level,
+      }),
+    })
+    const registered = (await registerRes.json().catch(() => ({}))) as {
+      code?: string
+      error?: string
+    }
+    if (registerRes.status === 410 || registered.error === 'REVOKED') {
+      return { ok: false, revoked: true, code: entry.code }
+    }
+    if (!registerRes.ok) return { ok: false, revoked: false, code: entry.code }
+    const ownedCode =
+      typeof registered.code === 'string' && registered.code.trim()
+        ? registered.code.trim().toUpperCase()
+        : entry.code
+    return { ok: true, revoked: false, code: ownedCode }
+  } catch {
+    return { ok: false, revoked: false, code: entry.code }
+  }
+}
+
+async function reconcileLocalGamePromoEntries(
+  localEntries: GamePromoEntry[],
+  wallet: GamePromoEntry[]
+): Promise<GamePromoEntry[]> {
+  const walletCodes = new Set(wallet.map((entry) => String(entry.code || '').toUpperCase()))
+  const next: GamePromoEntry[] = [...wallet]
+
+  for (const entry of localEntries) {
+    const code = String(entry.code || '').trim().toUpperCase()
+    if (!code || walletCodes.has(code)) continue
+    if (entry.source && entry.source !== GAME_LEVEL_5_REWARD.source) {
+      next.push(entry)
+      continue
+    }
+
+    const live = await lookupRegisteredGamePromo(code)
+    if (live) {
+      const registered = await registerLocalGamePromo({ ...entry, code })
+      if (registered.revoked) continue
+      next.push({ ...entry, code: registered.code || code })
+      continue
+    }
+
+    const registered = await registerLocalGamePromo({ ...entry, code })
+    if (registered.revoked) continue
+    if (registered.ok) next.push({ ...entry, code: registered.code || code })
+    else next.push(entry)
+  }
+
+  return mergeByCode([], next)
+}
+
 export async function hydrateGamePromoWalletFromServer(userId: string): Promise<GamePromoEntry[]> {
   if (typeof window === 'undefined' || !userId) return []
 
@@ -122,12 +200,13 @@ export async function hydrateGamePromoWalletFromServer(userId: string): Promise<
   try {
     const res = await fetch('/api/game/promo-wallet', { credentials: 'same-origin' })
     if (res.ok) {
-      const data = (await res.json()) as { ok?: boolean; codes?: GamePromoEntry[] }
-      const wallet = Array.isArray(data.codes)
-        ? data.codes.filter((entry) => entry && typeof entry.code === 'string')
-        : []
-      if (wallet.length > 0) {
-        saveUserGamePromoEntries(userId, mergeByCode(localEntries, wallet))
+      const data = (await res.json()) as { ok?: boolean; codes?: GamePromoEntry[]; skipped?: string }
+      if (!data.skipped) {
+        const wallet = Array.isArray(data.codes)
+          ? data.codes.filter((entry) => entry && typeof entry.code === 'string')
+          : []
+        const reconciled = await reconcileLocalGamePromoEntries(localEntries, wallet)
+        saveUserGamePromoEntries(userId, reconciled)
         return parseEntries(window.localStorage.getItem(gamePromoUserStorageKey(userId)))
       }
     }
@@ -139,32 +218,14 @@ export async function hydrateGamePromoWalletFromServer(userId: string): Promise<
     (entry) => entry.source === GAME_LEVEL_5_REWARD.source && entry.code
   )
   if (localFinal?.code) {
-    try {
-      const registerRes = await fetch('/api/game/promo-register', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          code: localFinal.code,
-          source: localFinal.source || GAME_LEVEL_5_REWARD.source,
-          score: localFinal.score,
-          level: localFinal.level,
-        }),
-      })
-      if (registerRes.ok) {
-        const registered = (await registerRes.json()) as { code?: string }
-        const ownedCode =
-          typeof registered.code === 'string' && registered.code.trim()
-            ? registered.code.trim().toUpperCase()
-            : localFinal.code
-        if (ownedCode !== localFinal.code) {
-          const next = localEntries.filter((entry) => entry.source !== GAME_LEVEL_5_REWARD.source)
-          next.push({ ...localFinal, code: ownedCode })
-          saveUserGamePromoEntries(userId, next)
-        }
-      }
-    } catch {
-      /* checkout still accepts a previously registered code */
+    const registered = await registerLocalGamePromo(localFinal)
+    if (registered.revoked) {
+      const next = localEntries.filter((entry) => entry.code !== localFinal.code)
+      saveUserGamePromoEntries(userId, next)
+    } else if (registered.ok && registered.code !== localFinal.code) {
+      const next = localEntries.filter((entry) => entry.source !== GAME_LEVEL_5_REWARD.source)
+      next.push({ ...localFinal, code: registered.code })
+      saveUserGamePromoEntries(userId, next)
     }
   }
 

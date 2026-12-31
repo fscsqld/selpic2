@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 
+import { gamePromoMissingRevokedColumn } from '@/lib/gamePromoAdminList'
+import { isGamePromoRevoked } from '@/lib/server/gamePromoActiveQuery'
 import { getSupabaseAdmin, isSupabaseConfigured } from '@/lib/supabase/admin'
 import { getSupabaseSessionUser } from '@/lib/supabase/requireSupabaseAdmin'
 
@@ -75,14 +77,41 @@ export async function POST(req: Request) {
     const sessionUserId = sessionUser?.id || null
     const rewardSource = source || 'game_level_5'
 
+    let existingCodeQuery = await admin
+      .from('game_promo_registrations')
+      .select('code,revoked_at,user_id')
+      .ilike('code', code)
+      .maybeSingle()
+    if (existingCodeQuery.error && gamePromoMissingRevokedColumn(existingCodeQuery.error.message)) {
+      existingCodeQuery = await admin
+        .from('game_promo_registrations')
+        .select('code,user_id')
+        .ilike('code', code)
+        .maybeSingle()
+    }
+    if (existingCodeQuery.data?.code && isGamePromoRevoked(existingCodeQuery.data)) {
+      return NextResponse.json({ ok: false, error: 'REVOKED' }, { status: 410 })
+    }
+
     if (sessionUserId) {
-      const existingForUser = await admin
+      let existingForUserQuery = admin
         .from('game_promo_registrations')
         .select('code,source')
         .eq('user_id', sessionUserId)
         .eq('source', 'game_level_5')
+        .is('revoked_at', null)
         .limit(1)
         .maybeSingle()
+      let existingForUser = await existingForUserQuery
+      if (existingForUser.error && gamePromoMissingRevokedColumn(existingForUser.error.message)) {
+        existingForUser = await admin
+          .from('game_promo_registrations')
+          .select('code,source')
+          .eq('user_id', sessionUserId)
+          .eq('source', 'game_level_5')
+          .limit(1)
+          .maybeSingle()
+      }
 
       if (!existingForUser.error && existingForUser.data?.code) {
         return NextResponse.json({
@@ -121,26 +150,59 @@ export async function POST(req: Request) {
         }
       }
       if (msg.includes('duplicate') || msg.includes('unique') || error.code === '23505') {
+        let duplicateRow = await admin
+          .from('game_promo_registrations')
+          .select('code,revoked_at')
+          .ilike('code', code)
+          .maybeSingle()
+        if (duplicateRow.error && gamePromoMissingRevokedColumn(duplicateRow.error.message)) {
+          duplicateRow = await admin
+            .from('game_promo_registrations')
+            .select('code')
+            .ilike('code', code)
+            .maybeSingle()
+        }
+        if (duplicateRow.data?.code && isGamePromoRevoked(duplicateRow.data)) {
+          return NextResponse.json({ ok: false, error: 'REVOKED' }, { status: 410 })
+        }
         if (sessionUserId) {
-          const owned = await admin
+          let ownedQuery = await admin
             .from('game_promo_registrations')
             .select('code')
             .eq('user_id', sessionUserId)
             .eq('source', 'game_level_5')
+            .is('revoked_at', null)
             .limit(1)
             .maybeSingle()
-          if (owned.data?.code) {
+          if (ownedQuery.error && gamePromoMissingRevokedColumn(ownedQuery.error.message)) {
+            ownedQuery = await admin
+              .from('game_promo_registrations')
+              .select('code')
+              .eq('user_id', sessionUserId)
+              .eq('source', 'game_level_5')
+              .limit(1)
+              .maybeSingle()
+          }
+          if (ownedQuery.data?.code) {
             return NextResponse.json({
               ok: true,
               duplicate: true,
-              code: String(owned.data.code).trim().toUpperCase(),
+              code: String(ownedQuery.data.code).trim().toUpperCase(),
             })
           }
-          await admin
+          const attach = await admin
             .from('game_promo_registrations')
             .update({ user_id: sessionUserId })
             .eq('code', code)
             .is('user_id', null)
+            .is('revoked_at', null)
+          if (attach.error && gamePromoMissingRevokedColumn(attach.error.message)) {
+            await admin
+              .from('game_promo_registrations')
+              .update({ user_id: sessionUserId })
+              .eq('code', code)
+              .is('user_id', null)
+          }
         }
         return NextResponse.json({ ok: true, duplicate: true, code })
       }
