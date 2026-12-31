@@ -1,0 +1,35 @@
+---
+description: SELPIC Name Match mobile matching — whole-block color per alphabet letter (learned 2026-12-31)
+globs: public/custom-game/**,app/tetris/**,lib/selpicNameGameRules.ts
+alwaysApply: false
+---
+
+# Name Match letter colors (learned 2026-12-31)
+
+Owner played on mobile: letters are too small to read. Matching should be easy by **whole tile color**, not by enlarging glyphs alone.
+
+## Shipped
+
+- Whole-tile color is keyed by A–Z (`NAME_LETTER_TILE_FILLS` in `lib/selpicNameGameRules.ts` and `public/custom-game/game.js`).
+- Spawn still uses only letters from the entered name, or `SELPIC` if blank.
+
+## Owner decision
+
+- Color the **entire block**, keyed by alphabet letter. Example: `EMMA` → both `M` tiles the same color; `E` and `A` different colors.
+- A long customer name does **not** need every character of that name placed as a special board layout.
+- Do **not** add blocks for all 26 alphabet letters. Keep spawning only the letters in play (name letters or `SELPIC`).
+- Give each alphabet letter a **stable unique color** so `E` is always the same color in every game.
+
+## Keep
+
+- Match rule stays letter identity (3 same letters H/V/diagonal). Color is the visual cue, not a second match rule.
+- Keep the letter glyph on the tile for color-blind players.
+- `SP` stays purple. Obstacle symbols stay gray. Do not reuse those fills for name letters.
+- Next-block preview and name-letter chips should use the same letter color.
+- Tutorial copy should describe per-letter block colors, not “name letters are blue”.
+
+## Do not
+
+- Spawn the full alphabet “so every color exists”.
+- Require the whole long name to appear as blocks before coloring can work.
+- Make color the only remaining identifier (do not remove letters from tiles).

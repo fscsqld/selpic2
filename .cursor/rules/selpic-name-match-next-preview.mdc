@@ -1,0 +1,34 @@
+---
+description: SELPIC Name Match next-block preview — top-right empty canvas gutter (learned 2026-12-31)
+globs: public/custom-game/**,app/tetris/**
+alwaysApply: false
+---
+
+# Name Match next-block preview (learned 2026-12-31)
+
+Owner checked on a laptop: the Next tile is easy to miss. They want the preview in the **empty space at the top-right of the falling well**, so any device can see the next block without hunting the bottom HUD.
+
+## Shipped
+
+- Next preview is drawn on the canvas in the top-right gutter beside the falling well (`drawNextBlockPreview`).
+- Same placement on phone, tablet, and laptop. HUD Next box is removed; a visually hidden `#nextBlockValue` remains for screen readers.
+- Grid is centered: `COLS 10 × CELL_SIZE 26 = 260`, `CANVAS_WIDTH 500`, each side gutter about **120px**. Preview tile is **52px**.
+
+## Owner decision
+
+- Place the next-block preview in the **top-right empty space beside the falling well**, inside the game canvas / play area.
+- Same placement on **phone, tablet, and laptop**. Do not keep a laptop-only right panel and a different mobile HUD as the main preview.
+- The preview must stay visible when the right sidebar is closed.
+
+## Keep
+
+- Show the next letter/symbol **and** the same tile color as the live block (`nameLetterTileAppearance`, SP purple, obstacle gray).
+- Keep `updateNextBlockPreview()` in sync when a new piece spawns.
+- Do not cover falling blocks or the top spawn row of the well.
+- Keep `.sidebar-toggle` on the **top-left**. On phones the sidebar auto-collapses, and a top-right toggle covers the Next preview.
+- Tutorial should say the next block is shown at the top-right of the board.
+
+## Do not
+
+- Leave the only preview in the bottom HUD Next box.
+- Put the only preview inside `.game-sidebar`.

@@ -5,6 +5,7 @@ const GRID_TOP_OFFSET = 5; // 그리드 상단 여백 (하단 텍스트 공간 �
 const COLS = 10;
 const ROWS = 13; // 15행에서 13행으로 줄여서 HUD까지 보이도록 조정
 const CELL_SIZE = 26; // 블록 크기
+const NAME_MATCH_NEXT_PREVIEW_SIZE = 52; // Keep in sync with lib/selpicNameGameRules.ts
 const FALL_INTERVAL_BASE = 700; // ms
 
 // Level System Configuration
@@ -77,6 +78,47 @@ const BLOCK_TILE = {
   selpic: { fill: '#7c3aed', text: '#ffffff' },
   obstacle: { fill: '#475569', text: '#e2e8f0' }
 };
+
+// Stable whole-tile colors keyed by A-Z. Keep in sync with lib/selpicNameGameRules.ts.
+const NAME_LETTER_TILE_FILLS = {
+  A: '#ef4444',
+  B: '#f97316',
+  C: '#fde047',
+  D: '#84cc16',
+  E: '#22c55e',
+  F: '#14b8a6',
+  G: '#06b6d4',
+  H: '#0ea5e9',
+  I: '#2563eb',
+  J: '#4f46e5',
+  K: '#c026d3',
+  L: '#db2777',
+  M: '#ca8a04',
+  N: '#d97706',
+  O: '#65a30d',
+  P: '#0f766e',
+  Q: '#0369a1',
+  R: '#1e3a8a',
+  S: '#be123c',
+  T: '#c2410c',
+  U: '#a16207',
+  V: '#4d7c0f',
+  W: '#155e75',
+  X: '#9d174d',
+  Y: '#b45309',
+  Z: '#7f1d1d'
+};
+
+function nameLetterTileAppearance(letter) {
+  const key = String(letter || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 1);
+  const fill = NAME_LETTER_TILE_FILLS[key] || NAME_LETTER_TILE_FILLS.A;
+  const hex = fill.replace('#', '');
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const luminance = (r * 299 + g * 587 + b * 114) / 1000;
+  return { fill: fill, text: luminance >= 160 ? '#111827' : '#ffffff' };
+}
 
 // 랜덤 블록 텍스트 (다양한 기호 및 문자)
 const RANDOM_BLOCK_TEXTS = ['★', '◆', '●', '▲', '■', '♦', '♠', '♥', '♣', '☆', '◇', '○', '△', '□', '✿', '✾', '✽', '✼', '✻', '✺'];
@@ -287,6 +329,10 @@ function updateNameLetterProgressUI() {
       const chip = document.createElement('span');
       chip.className = 'name-letter-chip' + (collectedNameLetters[ch] ? ' collected' : '');
       chip.textContent = collectedNameLetters[ch] ? ch + '✓' : ch;
+      const look = nameLetterTileAppearance(ch);
+      chip.style.background = look.fill;
+      chip.style.color = look.text;
+      chip.style.borderColor = collectedNameLetters[ch] ? '#34d399' : 'rgba(255, 255, 255, 0.28)';
       container.appendChild(chip);
     });
   });
@@ -363,7 +409,7 @@ function createBlockSpec() {
 
   if (type === 'english') {
     content = randomChoice(englishNameSet.length > 0 ? englishNameSet : ['S']);
-    color = BLOCK_TILE.english.fill;
+    color = nameLetterTileAppearance(content).fill;
   } else if (type === 'selpic') {
     const selpicType = randomChoice(SELPIC_BLOCK_TYPES);
     content = selpicType.displayName;
@@ -379,18 +425,26 @@ function createBlockSpec() {
   return { content, color, options };
 }
 
+function getNextPreviewLayout() {
+  const wellRight = (CANVAS_WIDTH + COLS * CELL_SIZE) / 2;
+  const gutterWidth = CANVAS_WIDTH - wellRight;
+  const size = Math.min(NAME_MATCH_NEXT_PREVIEW_SIZE, gutterWidth - 16);
+  const x = wellRight + (gutterWidth - size) / 2;
+  const labelY = GRID_TOP_OFFSET + 12;
+  const y = labelY + 10;
+  return { x: x, y: y, size: size, wellRight: wellRight, labelX: x + size / 2, labelY: labelY };
+}
+
+function nextPreviewLabel(spec) {
+  if (!spec) return '—';
+  if (spec.options && spec.options.isSelpicBlock) return 'SP';
+  return String(spec.content || '').slice(0, 5);
+}
+
 function updateNextBlockPreview() {
   const preview = document.getElementById('nextBlockValue');
   if (!preview) return;
-  if (!nextBlockSpec) {
-    preview.textContent = '—';
-    preview.style.background = 'transparent';
-    return;
-  }
-  preview.textContent = nextBlockSpec.options.isSelpicBlock
-    ? 'SP'
-    : String(nextBlockSpec.content || '').slice(0, 2);
-  preview.style.background = nextBlockSpec.color || '#3b82f6';
+  preview.textContent = nextBlockSpec ? 'Next ' + nextPreviewLabel(nextBlockSpec) : 'Next —';
 }
 
 function spawnNewBlock() {
@@ -2025,7 +2079,90 @@ function drawGrid() {
     }
     drawCell(currentBlock.x, currentBlock.y, currentBlock);
   }
+
+  drawNextBlockPreview();
   
+  ctx.restore();
+}
+
+function drawNextBlockPreview() {
+  if (!nextBlockSpec) return;
+  const layout = getNextPreviewLayout();
+  ctx.save();
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '700 11px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NEXT', layout.labelX, layout.labelY);
+
+  const block = {
+    content: nextBlockSpec.content,
+    isSelpicBlock: !!(nextBlockSpec.options && nextBlockSpec.options.isSelpicBlock),
+    isRandomBlock: !!(nextBlockSpec.options && nextBlockSpec.options.isRandomBlock),
+    isKoreanCollectionBlock: false
+  };
+  drawPreviewTile(layout.x, layout.y, layout.size, block);
+  ctx.restore();
+}
+
+function drawPreviewTile(px, py, size, block) {
+  const appearance = resolveBlockAppearance(block);
+  const inset = 2.5;
+  const tileX = px + inset;
+  const tileY = py + inset;
+  const tileSize = size - inset * 2;
+  const radius = 8;
+  const isObstacle = !!block.isRandomBlock;
+  const isSelpic = !!block.isSelpicBlock;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(2, 6, 23, 0.45)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 1.5;
+  roundRect(ctx, tileX, tileY, tileSize, tileSize, radius);
+  ctx.fillStyle = appearance.fill;
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
+  const fillGradient = ctx.createLinearGradient(tileX, tileY, tileX, tileY + tileSize);
+  if (isObstacle) {
+    fillGradient.addColorStop(0, '#64748b');
+    fillGradient.addColorStop(1, '#334155');
+  } else {
+    fillGradient.addColorStop(0, adjustBrightness(appearance.fill, 28));
+    fillGradient.addColorStop(0.55, appearance.fill);
+    fillGradient.addColorStop(1, adjustBrightness(appearance.fill, -22));
+  }
+  roundRect(ctx, tileX, tileY, tileSize, tileSize, radius);
+  ctx.fillStyle = fillGradient;
+  ctx.fill();
+
+  if (!isObstacle) {
+    ctx.save();
+    roundRect(ctx, tileX, tileY, tileSize, tileSize, radius);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    roundRect(ctx, tileX + 2, tileY + 2, tileSize - 4, tileSize * 0.38, 4);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  roundRect(ctx, tileX + 0.5, tileY + 0.5, tileSize - 1, tileSize - 1, radius - 0.5);
+  ctx.strokeStyle = isSelpic ? 'rgba(253, 224, 71, 0.85)' : 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = isSelpic ? 1.4 : 1;
+  ctx.stroke();
+
+  const label = isSelpic ? 'SP' : String(block.content || '').slice(0, 5);
+  const fontSize = fitBlockLabel(label, tileSize - 8, isObstacle ? 18 : 20);
+  ctx.font = '700 ' + fontSize + 'px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = appearance.text;
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
+  ctx.shadowBlur = 2;
+  ctx.fillText(label, px + size / 2, py + size / 2 + 0.5);
   ctx.restore();
 }
 
@@ -2104,7 +2241,7 @@ function resolveBlockAppearance(block) {
   if (block.isRandomBlock) return BLOCK_TILE.obstacle;
   if (block.isSelpicBlock) return BLOCK_TILE.selpic;
   if (block.isKoreanCollectionBlock) return BLOCK_TILE.korean;
-  return BLOCK_TILE.english;
+  return nameLetterTileAppearance(block.content);
 }
 
 function drawEmptyCell(x, y) {
