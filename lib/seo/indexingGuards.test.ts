@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import robots from '@/app/robots'
 import { COMPANY_CONTACT } from '@/lib/companyLegal'
+import { getPublicSiteUrl } from '@/lib/publicSiteUrl'
 import {
   isUnknownStickersCollection,
   resolveStickersCollection,
@@ -122,6 +123,21 @@ describe('sitemap and route coverage', () => {
   it('redirects the Vercel host straight to www', () => {
     const { redirects } = JSON.parse(read('vercel.json'))
     for (const r of redirects) expect(r.destination).toMatch(/^https:\/\/www\.selpic\.com\.au\//)
+  })
+
+  it('pins the homepage canonical to the absolute site origin', () => {
+    // Vercel ISR regenerates the root as `/index`, which a relative canonical would leak.
+    const home = read('app/page.tsx')
+    expect(home).toContain('const homeUrl = getPublicSiteUrl()')
+    expect(home).toContain('alternates: { canonical: homeUrl }')
+    expect(getPublicSiteUrl()).toMatch(/^https?:\/\/[^/]+$/)
+  })
+
+  it('lets the homepage inherit the root layout share metadata', () => {
+    const metadata = read('app/page.tsx').match(/export const metadata[^=]*=\s*\{([\s\S]*?)\n\}/)?.[1] ?? ''
+    expect(metadata).toContain('alternates')
+    expect(metadata).not.toMatch(/openGraph|twitter/)
+    expect(read('app/layout.tsx')).toContain('url: siteUrl')
   })
 })
 
